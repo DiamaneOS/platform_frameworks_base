@@ -201,6 +201,17 @@ public class TransitionAnimationHelper {
             @NonNull  TransitionAnimation transitionAnimation,
             @NonNull  CounterRotatorHelper rotatorHelper,
             Rect mInsets, float animationScale) {
+        return loadAnimation(type, info, change, wallpaperTransit, isDreamTransition,
+                transitionAnimation, rotatorHelper, mInsets, animationScale, null, false);
+    }
+
+    public static Animation loadAnimation(@WindowManager.TransitionType int type,
+            @NonNull TransitionInfo info, @NonNull TransitionInfo.Change change,
+            int wallpaperTransit, boolean isDreamTransition,
+            @NonNull  TransitionAnimation transitionAnimation,
+            @NonNull  CounterRotatorHelper rotatorHelper,
+            Rect mInsets, float animationScale,
+            @Nullable Context context, boolean isTallyPage) {
         Animation a;
         final int flags = info.getFlags();
         final int changeMode = change.getMode();
@@ -255,6 +266,9 @@ public class TransitionAnimationHelper {
         } else if (overrideType == ANIM_SCENE_TRANSITION) {
             // If there's a scene-transition, then jump-cut.
             return null;
+        } else if (isTallyPage && context != null) {
+            // DiamaneOS Tally: in place of the framework's default activity or task animation.
+            a = TallyPageTransitions.loadPageAnimation(context, type, change);
         } else {
             a = loadAttributeAnimation(
                     type, info, change, wallpaperTransit, transitionAnimation, isDreamTransition);
