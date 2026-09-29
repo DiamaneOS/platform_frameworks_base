@@ -16,6 +16,7 @@
 
 package com.android.settingslib.spa.widget.ui
 
+import android.os.Build
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,16 @@ internal fun SettingsSwitch(
     onCheckedChange: ((newChecked: Boolean) -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        TallySettingsSwitch(
+            checked,
+            changeable,
+            contentDescription,
+            onCheckedChange,
+            interactionSource,
+        )
+        return
+    }
     if (checked != null) {
         Switch(
             checked = checked,
