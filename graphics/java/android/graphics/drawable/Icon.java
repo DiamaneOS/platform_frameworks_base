@@ -175,6 +175,14 @@ public final class Icon implements Parcelable {
     private @ImageDecoder.Allocator int mAllocatorHint = ImageDecoder.ALLOCATOR_SHARED_MEMORY;
 
     /**
+     * Whether this icon draws only the monochrome layer of an {@link AdaptiveIconDrawable}.
+     * @hide
+     */
+    public boolean isMonochrome() {
+        return mType == TYPE_RESOURCE && mUseMonochrome;
+    }
+
+    /**
      * Gets the type of the icon provided.
      * <p>
      * Note that new types may be added later, so callers should guard against other

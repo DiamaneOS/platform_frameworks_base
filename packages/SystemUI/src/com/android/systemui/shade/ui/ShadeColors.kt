@@ -20,6 +20,8 @@ import android.content.Context
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.common.shared.colors.BlurPanelColors.panelColor
 import com.android.systemui.res.R
+import com.android.systemui.tally.TallyShell
+import de.diamaneos.tally.R as TallyR
 
 object ShadeColors {
     /**
@@ -41,6 +43,9 @@ object ShadeColors {
             } else {
                 panelColor(context, true)
             }
+        } else if (TallyShell.isEnabled) {
+            // Tally: without blur the shade is one sheet in the page background, not a palette tone.
+            context.getColor(TallyR.color.tally_background)
         } else {
             panelColor(context, false)
         }
@@ -73,6 +78,8 @@ object ShadeColors {
 
     @JvmStatic
     private fun notificationScrimFallback(context: Context): Int {
+        // Tally: the notifications sit on the same sheet as the tiles, with no panel of their own.
+        if (TallyShell.isEnabled) return context.getColor(TallyR.color.tally_background)
         return context.getColor(R.color.notification_scrim_fallback)
     }
 }

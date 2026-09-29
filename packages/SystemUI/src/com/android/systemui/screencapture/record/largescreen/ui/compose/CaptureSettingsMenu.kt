@@ -52,6 +52,8 @@ import com.android.systemui.screencapture.common.ui.compose.LoadingIcon
 import com.android.systemui.screencapture.common.ui.compose.StyledTooltip
 import com.android.systemui.screencapture.common.ui.compose.loadIcon
 import com.android.systemui.screencapture.record.largescreen.ui.viewmodel.PreCaptureToolbarViewModel
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.switches.TallySwitch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -202,12 +204,21 @@ private fun SettingsMenuItem(
             }
         },
         trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                modifier = Modifier.clearAndSetSemantics {},
-                enabled = enabled,
-            )
+            if (TallyShell.isEnabled) {
+                TallySwitch(
+                    checked = checked,
+                    onCheckedChange = null,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    enabled = enabled,
+                )
+            } else {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = null,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    enabled = enabled,
+                )
+            }
         },
         enabled = enabled,
     )

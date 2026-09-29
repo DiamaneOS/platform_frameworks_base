@@ -457,6 +457,14 @@ public class NotificationIconContainer extends ViewGroup {
         float layoutRight = getRightBound();
         mVisualOverflowStart = 0;
         mFirstVisibleIconState = null;
+        // Icons that are not appearing at all take no room (the shelf keeps the icons of notifications shown
+        // as cards, with an appear amount of 0). They never overflow, and the last appearing icon needs no room
+        // for a next icon or the dot.
+        int lastAppearingIndex = childCount - 1;
+        while (lastAppearingIndex > 0
+                && mIconStates.get(getChildAt(lastAppearingIndex)).iconAppearAmount == 0f) {
+            lastAppearingIndex--;
+        }
         for (int i = 0; i < childCount; i++) {
             View view = getChildAt(i);
             IconState iconState = mIconStates.get(view);
@@ -475,8 +483,8 @@ public class NotificationIconContainer extends ViewGroup {
 
             final boolean forceOverflow =
                     shouldForceOverflow(i, iconState.iconAppearAmount, maxVisibleIcons);
-            final boolean isOverflowing = forceOverflow || isOverflowing(
-                    /* isLastChild= */ i == childCount - 1, translationX, layoutRight, mIconSize);
+            final boolean isOverflowing = forceOverflow || (iconState.iconAppearAmount > 0f && isOverflowing(
+                    /* isLastChild= */ i == lastAppearingIndex, translationX, layoutRight, mIconSize));
 
             // First icon to overflow.
             if (mFirstOverflowIndex == -1 && isOverflowing) {
@@ -696,6 +704,11 @@ public class NotificationIconContainer extends ViewGroup {
 
     public void setUseInverseOverrideIconColor(boolean override) {
         mUseInverseOverrideIconColor = override;
+    }
+
+    /** The colour the icons take while {@link #setOverrideIconColor} is on. */
+    public int getOverrideIconColor() {
+        return mUseInverseOverrideIconColor ? mThemedTextColorPrimaryInverse : mThemedTextColorPrimary;
     }
 
     public class IconState extends ViewState {

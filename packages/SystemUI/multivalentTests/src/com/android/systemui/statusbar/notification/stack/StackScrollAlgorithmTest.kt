@@ -44,6 +44,7 @@ import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager
 import com.android.systemui.statusbar.ui.fakeSystemBarUtilsProxy
 import com.android.systemui.surfaceeffects.core.utils.MathUtils
+import com.android.systemui.tally.TallyShell
 import com.android.systemui.testKosmos
 import com.google.common.truth.Expect
 import com.google.common.truth.Truth.assertThat
@@ -130,6 +131,7 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
     private val roundedClustersDisabledSectionGapHeight =
         px(R.dimen.rounded_clusters_disabled_section_gap_height)
     private val headsUpCyclingPadding = px(R.dimen.heads_up_cycling_padding)
+    private val paddingBetweenElements = px(R.dimen.notification_divider_height)
 
     companion object {
         @JvmStatic
@@ -342,7 +344,9 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
             )
 
         // Assert
-        assertThat(gapHeight).isEqualTo(0f) // childNeedsBundleGap should return false
+        // childNeedsBundleGap should return false. Tally: a header reaches down to the card after
+        // it, which then starts right under it.
+        assertThat(gapHeight).isEqualTo(if (TallyShell.isEnabled) -paddingBetweenElements else 0f)
     }
 
     @Test
@@ -391,7 +395,9 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
             )
 
         // Assert
-        assertThat(gapHeight).isEqualTo(0f) // childNeedsGapHeight should return false
+        // childNeedsGapHeight should return false. Tally: a header reaches down to the card after
+        // it, which then starts right under it.
+        assertThat(gapHeight).isEqualTo(if (TallyShell.isEnabled) -paddingBetweenElements else 0f)
     }
 
     @Test
@@ -844,9 +850,7 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
         whenever(notificationRow.intrinsicHeight).thenReturn(100)
         whenever(notificationRow.isHeadsUpAnimatingAway).thenReturn(true)
 
-        resetViewStates_hunYTranslationIs(
-            expected = -topMargin - stackScrollAlgorithm.mHeadsUpAppearStartAboveScreen
-        )
+        resetViewStates_hunTranslatedAboveScreen(topMargin)
     }
 
     @Test
@@ -864,9 +868,7 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
         whenever(notificationRow.isHeadsUpAnimatingAway).thenReturn(true)
         whenever(notificationRow.hasStatusBarChipDuringHeadsUpAnimation()).thenReturn(false)
 
-        resetViewStates_hunYTranslationIs(
-            expected = -topMargin - stackScrollAlgorithm.mHeadsUpAppearStartAboveScreen
-        )
+        resetViewStates_hunTranslatedAboveScreen(topMargin)
     }
 
     @Test
@@ -2309,6 +2311,24 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
     private fun resetViewStates_hunYTranslationIs(expected: Float) {
         stackScrollAlgorithm.resetViewStates(ambientState)
 
+        assertThat(notificationRow.viewState.yTranslation).isEqualTo(expected)
+    }
+
+    /**
+     * A heads-up animating away at the top of the screen ends above it: stock's
+     * mHeadsUpAppearStartAboveScreen above the screen, or with Tally, whose heads-up slides away
+     * whole, the whole card and the gap under the status bar above it.
+     */
+    private fun resetViewStates_hunTranslatedAboveScreen(topMargin: Float) {
+        stackScrollAlgorithm.resetViewStates(ambientState, 0)
+
+        val gap = px(R.dimen.heads_up_status_bar_padding)
+        val expected =
+            if (TallyShell.isEnabled) {
+                -topMargin - notificationRow.viewState.height - gap
+            } else {
+                -topMargin - stackScrollAlgorithm.mHeadsUpAppearStartAboveScreen
+            }
         assertThat(notificationRow.viewState.yTranslation).isEqualTo(expected)
     }
 

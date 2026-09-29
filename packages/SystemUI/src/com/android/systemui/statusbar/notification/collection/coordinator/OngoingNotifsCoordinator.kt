@@ -29,7 +29,10 @@ import com.android.systemui.statusbar.notification.collection.listbuilder.plugga
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifPromoter
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifSectioner
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
+import com.android.systemui.statusbar.notification.collection.render.NodeController
+import com.android.systemui.statusbar.notification.dagger.LiveHeader
 import com.android.systemui.statusbar.notification.promoted.domain.interactor.PromotedNotificationsInteractor
+import com.android.systemui.tally.TallyShell
 import com.android.systemui.statusbar.notification.row.NotificationUiEligibilityChecker
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +52,7 @@ constructor(
     @Application private val mainScope: CoroutineScope,
     private val promotedNotificationsInteractor: PromotedNotificationsInteractor,
     private val eligibilityChecker: NotificationUiEligibilityChecker,
+    @LiveHeader private val liveHeaderController: NodeController,
 ) : Coordinator {
     private var orderedPromotedNotifKeys = emptyList<String>()
 
@@ -133,6 +137,11 @@ constructor(
 
             override fun getComparator(): NotifComparator {
                 return ongoingComparator
+            }
+
+            override fun getHeaderNodeController(): NodeController? {
+                // Tally: every section of the shade has its header, this one "Live".
+                return if (TallyShell.isEnabled) liveHeaderController else null
             }
         }
 
