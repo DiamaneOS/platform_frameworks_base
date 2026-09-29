@@ -22,6 +22,7 @@ import com.android.systemui.statusbar.notification.collection.render.alertingHea
 import com.android.systemui.statusbar.notification.collection.render.incomingHeaderController
 import com.android.systemui.statusbar.notification.collection.render.mediaContainerController
 import com.android.systemui.statusbar.notification.collection.render.peopleHeaderController
+import com.android.systemui.statusbar.notification.collection.render.liveHeaderController
 import com.android.systemui.statusbar.notification.collection.render.silentHeaderController
 import com.android.systemui.statusbar.policy.configurationController
 
@@ -36,5 +37,6 @@ val Kosmos.notificationSectionsManager by Kosmos.Fixture {
         alertingHeaderController = alertingHeaderController,
         silentHeaderController = silentHeaderController,
         sectionOverlayProvider = optionalSectionOverlayProvider,
+        liveHeaderController = liveHeaderController,
     )
 }

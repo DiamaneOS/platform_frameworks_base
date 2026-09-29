@@ -54,6 +54,8 @@ import com.android.systemui.statusbar.notification.promoted.domain.interactor.pr
 import com.android.systemui.statusbar.notification.row.DisableAnimatedNotificationUi
 import com.android.systemui.statusbar.notification.row.EnableAnimatedNotificationUi
 import com.android.systemui.statusbar.notification.row.fakeNotificationUiEligibilityChecker
+import com.android.systemui.statusbar.notification.collection.render.NodeController
+import com.android.systemui.tally.TallyShell
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
@@ -61,6 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 
@@ -74,6 +77,7 @@ class OngoingNotifsCoordinatorTest : SysuiTestCase() {
 
     private lateinit var ongoingNotifsCoordinator: OngoingNotifsCoordinator
     private lateinit var sectioner: NotifSectioner
+    private val liveHeaderController: NodeController = mock()
 
     @Before
     fun setup() {
@@ -86,6 +90,7 @@ class OngoingNotifsCoordinatorTest : SysuiTestCase() {
                 kosmos.applicationCoroutineScope,
                 kosmos.promotedNotificationsInteractor,
                 kosmos.fakeNotificationUiEligibilityChecker,
+                liveHeaderController,
             )
         ongoingNotifsCoordinator.attach(notifPipeline)
         sectioner = ongoingNotifsCoordinator.sectioner
@@ -166,6 +171,12 @@ class OngoingNotifsCoordinatorTest : SysuiTestCase() {
 
             assertThat(entry.isEligibleForAnimatedBackground).isTrue()
         }
+
+    @Test
+    fun sectionHeader_isLiveInTally_noneInStock() {
+        assertThat(sectioner.headerNodeController)
+            .isEqualTo(if (TallyShell.isEnabled) liveHeaderController else null)
+    }
 
     @Test
     fun testIncludeFGSInSection_importanceDefault() {

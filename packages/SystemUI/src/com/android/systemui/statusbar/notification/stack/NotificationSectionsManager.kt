@@ -28,6 +28,7 @@ import com.android.systemui.notifications.stack.shared.BUCKET_FOREGROUND_SERVICE
 import com.android.systemui.notifications.stack.shared.BUCKET_HEADS_UP
 import com.android.systemui.notifications.stack.shared.BUCKET_MEDIA_CONTROLS
 import com.android.systemui.notifications.stack.shared.BUCKET_PEOPLE
+import com.android.systemui.notifications.stack.shared.BUCKET_PRIORITY_PEOPLE
 import com.android.systemui.notifications.stack.shared.BUCKET_SILENT
 import com.android.systemui.notifications.stack.shared.PriorityBucket
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -37,6 +38,7 @@ import com.android.systemui.statusbar.notification.collection.render.MediaContai
 import com.android.systemui.statusbar.notification.collection.render.SectionHeaderController
 import com.android.systemui.statusbar.notification.dagger.AlertingHeader
 import com.android.systemui.statusbar.notification.dagger.IncomingHeader
+import com.android.systemui.statusbar.notification.dagger.LiveHeader
 import com.android.systemui.statusbar.notification.dagger.PeopleHeader
 import com.android.systemui.statusbar.notification.dagger.SilentHeader
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
@@ -44,6 +46,7 @@ import com.android.systemui.statusbar.notification.row.ExpandableView
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm.SectionProvider
 import com.android.systemui.statusbar.notification.stack.shared.HighlightsSectionUi
 import com.android.systemui.statusbar.policy.ConfigurationController
+import com.android.systemui.tally.TallyShell
 import java.util.Optional
 import javax.inject.Inject
 
@@ -63,6 +66,7 @@ constructor(
     @param:AlertingHeader private val alertingHeaderController: SectionHeaderController,
     @param:SilentHeader private val silentHeaderController: SectionHeaderController,
     private val sectionOverlayProvider: Optional<SectionOverlayProvider>,
+    @param:LiveHeader private val liveHeaderController: SectionHeaderController,
 ) : SectionProvider {
 
     private val roundedClusterDisabledBuckets = buildSet {
@@ -107,6 +111,11 @@ constructor(
 
     private var highlightsOverlay: SectionOverlay? = null
 
+    /** Tally: the Live section's header. Only Tally inflates it. */
+    @VisibleForTesting
+    val liveHeaderView: SectionHeaderView?
+        get() = liveHeaderController.headerView
+
     /** Must be called before use. */
     fun initialize(parent: NotificationStackScrollLayout) {
         check(!initialized) { "NotificationSectionsManager already initialized" }
@@ -137,6 +146,9 @@ constructor(
         if (!SceneContainerFlag.isEnabled) {
             keyguardMediaController.attachSinglePaneContainer(mediaControlsView)
         }
+        if (TallyShell.isEnabled) {
+            liveHeaderController.reinflateView(parent)
+        }
     }
 
     override fun areRoundedClustersEnabled(view: View): Boolean {
@@ -149,25 +161,39 @@ constructor(
             view === peopleHeaderView ||
             view === alertingHeaderView ||
             view === incomingHeaderView ||
+            (TallyShell.isEnabled && view === liveHeaderView) ||
             getBucket(view) != getBucket(previous)) &&
             // don't consider the first notification after onboarding to be a new section, so that
             // the onboarding affordance remains close to the notification
             previous !is OnboardingAffordanceView
 
     private fun getBucket(view: View?): Int? =
-        when (view) {
-            silentHeaderView -> BUCKET_SILENT
-            incomingHeaderView -> BUCKET_HEADS_UP
-            mediaControlsView -> BUCKET_MEDIA_CONTROLS
-            peopleHeaderView -> BUCKET_PEOPLE
-            alertingHeaderView -> BUCKET_ALERTING
-            is ExpandableNotificationRow -> view.entryAdapter.sectionBucket
+        when {
+            view === silentHeaderView -> BUCKET_SILENT
+            view === incomingHeaderView -> BUCKET_HEADS_UP
+            view === mediaControlsView -> BUCKET_MEDIA_CONTROLS
+            view === peopleHeaderView -> BUCKET_PEOPLE
+            view === alertingHeaderView -> BUCKET_ALERTING
+            TallyShell.isEnabled && view === liveHeaderView -> BUCKET_FOREGROUND_SERVICE
+            view is ExpandableNotificationRow -> view.entryAdapter.sectionBucket
             else -> null
         }
 
     fun getSectionOverlay(): SectionOverlay? {
         return highlightsOverlay
     }
+
+    /**
+     * Tally: priority conversations and the other conversations share the one "Conversations"
+     * header, so in the shade the second continues the first's section, without a gap.
+     */
+    override fun continuesShadeSection(view: View, previous: View?): Boolean =
+        TallyShell.isEnabled &&
+            getBucket(previous) == BUCKET_PRIORITY_PEOPLE &&
+            getBucket(view) == BUCKET_PEOPLE
+
+    /** Whether [view] is the Silent section's header, the one header clear-all hides. */
+    fun isSilentHeader(view: View): Boolean = view === silentHeaderView
 
     private sealed class SectionBounds {
 
@@ -375,6 +401,9 @@ constructor(
     }
 
     fun setHeaderForegroundColors(@ColorInt onSurface: Int, @ColorInt onSurfaceVariant: Int) {
+        if (TallyShell.isEnabled) {
+            liveHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
+        }
         peopleHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
         silentHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
         alertingHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
