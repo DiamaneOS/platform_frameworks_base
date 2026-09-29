@@ -22,6 +22,7 @@ import static com.android.systemui.util.ColorUtilKt.hexColorString;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.AttributeSet;
@@ -62,6 +63,8 @@ import com.android.systemui.statusbar.notification.stack.NotificationStackScroll
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm;
 import com.android.systemui.statusbar.notification.stack.ViewState;
 import com.android.systemui.statusbar.phone.NotificationIconContainer;
+import com.android.systemui.tally.TallyShell;
+import com.android.systemui.tally.lock.TallyWallTheme;
 
 import java.io.PrintWriter;
 
@@ -108,6 +111,28 @@ public class NotificationShelf extends ActivatableNotificationView {
     private boolean mCanInteract;
     private NotificationStackScrollLayout mHostLayout;
     private NotificationRoundnessManager mRoundnessManager;
+    /** Tally: how far the shelf is its icons alone, 1 on the lock screen, 0 in the shade. */
+    private float mTallyLockAmount;
+    /**
+     * Tally: the lock look follows the lock state and the pull to the shade, which can change without a new
+     * layout pass of the stack (after the unlock and relock, at a wake, after a touch). Before each frame the
+     * amount is computed again, and the shelf's appearance is redone only when it changed. A row sets its
+     * shelf icon's colour on its own (an update, an expansion change), so the icons' colour is put back too.
+     */
+    private final ViewTreeObserver.OnPreDrawListener mTallyLockGuard = () -> {
+        if (!TallyShell.isEnabled() || mAmbientState == null || !mShowNotificationShelf) {
+            return true;
+        }
+        if (Math.abs(tallyLockAmountNow() - mTallyLockAmount) > 0.001f) {
+            updateAppearance();
+        } else {
+            applyTallyIconColor();
+        }
+        return true;
+    };
+    private boolean mTallyLightWallpaper;
+    private int mTallyLockInk;
+    private boolean mTallyLockInkValid;
 
     public NotificationShelf(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -177,6 +202,18 @@ public class NotificationShelf extends ActivatableNotificationView {
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateResources();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnPreDrawListener(mTallyLockGuard);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnPreDrawListener(mTallyLockGuard);
+        super.onDetachedFromWindow();
     }
 
     @Override
@@ -463,6 +500,8 @@ public class NotificationShelf extends ActivatableNotificationView {
     @Override
     public void updateBackgroundColors() {
         super.updateBackgroundColors();
+        // The theme's palette gives the lock screen's ink too.
+        mTallyLockInkValid = false;
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
 
         if (colorUpdateLogger != null) {
@@ -482,6 +521,9 @@ public class NotificationShelf extends ActivatableNotificationView {
             return;
         }
         mShelfIcons.resetViewStates();
+        if (TallyShell.isEnabled()) {
+            updateTallyLockAmount();
+        }
         float shelfStart = getTranslationY();
         float numViewsInShelf = 0.0f;
         View lastChild = mAmbientState.getLastVisibleBackgroundChild();
@@ -584,6 +626,9 @@ public class NotificationShelf extends ActivatableNotificationView {
         setVisibility(isHidden ? View.INVISIBLE : View.VISIBLE);
         mShelfIcons.calculateIconXTranslations();
         mShelfIcons.applyIconStates();
+        if (TallyShell.isEnabled()) {
+            applyTallyIconColor();
+        }
         for (int i = 0; i < getHostLayoutChildCount(); i++) {
             View child = getHostLayoutChildAt(i);
             if (!(child instanceof ExpandableNotificationRow row)
@@ -592,7 +637,7 @@ public class NotificationShelf extends ActivatableNotificationView {
             }
             updateContinuousClipping(row);
         }
-        boolean hideBackground = isHidden;
+        boolean hideBackground = isHidden || mTallyLockAmount == 1f;
         setHideBackground(hideBackground);
         if (mNotGoneIndex == -1) {
             mNotGoneIndex = notGoneIndex;
@@ -1014,6 +1059,70 @@ public class NotificationShelf extends ActivatableNotificationView {
             mHideBackground = hideBackground;
             updateOutline();
         }
+    }
+
+    /**
+     * Tally: on the lock screen the shelf is its icons alone, in the lock screen's ink, as the
+     * clock and the lamp strip sit on the wallpaper: a card around one small icon read as an empty
+     * key. The card fades in as the shade is pulled down.
+     */
+    private void updateTallyLockAmount() {
+        mTallyLockAmount = tallyLockAmountNow();
+        mBackgroundNormal.setAlpha(1f - mTallyLockAmount);
+    }
+
+    private float tallyLockAmountNow() {
+        final float widthFraction =
+                SceneContainerFlag.isEnabled()
+                        ? mAmbientState.getShelfWidthFraction()
+                        : mAmbientState.isOnKeyguard() ? mAmbientState.getFractionToShade() : 1f;
+        if (widthFraction >= 1f) {
+            return 0f;
+        }
+        final float toShade = Interpolators.STANDARD.getInterpolation(widthFraction);
+        return 1f - MathUtils.constrain(toShade, 0f, 1f);
+    }
+
+    /**
+     * Tally: on the lock screen the icons take the lock screen's ink, and as the shade is pulled down they
+     * blend into the colour the icon container gives them in the shade. Waking from the always-on screen they
+     * come from white with the clock, so no frame shows a dark icon on black.
+     */
+    private void applyTallyIconColor() {
+        if (mTallyLockAmount <= 0f) {
+            return;
+        }
+        final int ink = NotificationUtils.interpolateColors(tallyLockInk(), Color.WHITE,
+                mAmbientState.getDozeAmount());
+        final int color = NotificationUtils.interpolateColors(mShelfIcons.getOverrideIconColor(), ink,
+                mTallyLockAmount);
+        for (int i = 0; i < mShelfIcons.getChildCount(); i++) {
+            if (mShelfIcons.getChildAt(i) instanceof StatusBarIconView icon) {
+                icon.setIconColor(color, /* animate= */ false);
+            }
+        }
+    }
+
+    /** Tally: whether the lock wallpaper calls for dark ink (TallyLockInk). */
+    public void setTallyLightWallpaper(boolean lightWallpaper) {
+        if (mTallyLightWallpaper == lightWallpaper && mTallyLockInkValid) {
+            return;
+        }
+        mTallyLightWallpaper = lightWallpaper;
+        mTallyLockInkValid = false;
+        if (mHostLayout != null) {
+            // The stack lays its children out again, which recolours the shelf's icons.
+            mHostLayout.requestLayout();
+        }
+    }
+
+    private int tallyLockInk() {
+        if (!mTallyLockInkValid) {
+            mTallyLockInk = TallyWallTheme.context(mContext, mTallyLightWallpaper)
+                    .getColor(de.diamaneos.tally.R.color.tally_ink);
+            mTallyLockInkValid = true;
+        }
+        return mTallyLockInk;
     }
 
     @Override

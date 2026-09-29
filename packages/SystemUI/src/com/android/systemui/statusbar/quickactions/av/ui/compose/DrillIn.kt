@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.systemui.statusbar.quickactions.av.ui.viewmodel.ButtonViewModel
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.switches.TallySwitch
 import kotlinx.coroutines.launch
 
 /** A generic scaffolding composable for drill-in pages, providing a title and a back button. */
@@ -188,26 +190,33 @@ fun DrillInSwitch(shape: Shape, viewModel: ButtonViewModel, modifier: Modifier =
                 }
             },
             trailingContent = {
-                Switch(
-                    checked = viewModel.state.isEnabled,
-                    onCheckedChange = { scope.launch { viewModel.onClick() } },
-                    modifier = Modifier.scale(0.8f),
-                    thumbContent = {
-                        if (viewModel.state.isEnabled) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(SwitchDefaults.IconSize),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(SwitchDefaults.IconSize),
-                            )
-                        }
-                    },
-                )
+                if (TallyShell.isEnabled) {
+                    TallySwitch(
+                        checked = viewModel.state.isEnabled,
+                        onCheckedChange = { scope.launch { viewModel.onClick() } },
+                    )
+                } else {
+                    Switch(
+                        checked = viewModel.state.isEnabled,
+                        onCheckedChange = { scope.launch { viewModel.onClick() } },
+                        modifier = Modifier.scale(0.8f),
+                        thumbContent = {
+                            if (viewModel.state.isEnabled) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                                )
+                            }
+                        },
+                    )
+                }
             },
             // Color of the item itself is never 'enabled', just the switch.
             colors = itemColors(false).copy(containerColor = Color.Transparent),

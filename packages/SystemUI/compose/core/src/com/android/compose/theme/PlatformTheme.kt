@@ -76,6 +76,8 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
             )
         }
     val windowSizeClass = calculateWindowSizeClass()
+    // Tally: the shell's radii for Material's shape scale (TallyShapes). Stock keeps Material's.
+    val shapes = if (TallyShapes.isEnabled) TallyShapes.shapes() else MaterialTheme.shapes
 
     val rippleTheme =
         if (enableMaterialFocusRings()) {
@@ -88,6 +90,7 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
         colorScheme = colorScheme,
         typography = typography,
         motionScheme = ExpressiveMotionScheme,
+        shapes = shapes,
     ) {
         CompositionLocalProvider(
             LocalAndroidColorScheme provides androidColorScheme,

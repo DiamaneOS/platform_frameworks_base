@@ -67,6 +67,9 @@ public class EmphasizedNotificationButton extends Button {
     private int mGluedLayoutDirection = LAYOUT_DIRECTION_UNDEFINED;
     private boolean mGluePending;
 
+    // Tally: see onMeasure.
+    private final NotificationKeyLabelFit mLabelFit = new NotificationKeyLabelFit(this);
+
     public EmphasizedNotificationButton(Context context) {
         this(context, null);
     }
@@ -101,6 +104,15 @@ public class EmphasizedNotificationButton extends Button {
             Log.v(TAG, "iconSize = " + mIconSize + "px, "
                     + "initialDrawablePadding = " + mInitialDrawablePadding + "px");
         }
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        // Tally: fit before truncate. A label wider than its key is set in the condensed family,
+        // then wraps to two lines between words. Only what still does not fit ends in an
+        // ellipsis. The key keeps its 48 dp minimum height and grows with a second line.
+        mLabelFit.onMeasure(widthMeasureSpec);
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     @RemotableViewMethod

@@ -44,6 +44,7 @@ import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.AlphaPropagationHelper;
 import com.android.systemui.statusbar.notification.shared.ParentAlphaListener;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
+import com.android.systemui.tally.TallyShell;
 import com.android.systemui.util.DrawableDumpKt;
 
 import com.google.android.material.focus.FocusRingDrawable;
@@ -111,6 +112,8 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     }
                 }
             });
+    // Tally: whether the card has the heads-up's edge (see setTallyHeadsUpEdge).
+    private boolean mTallyHeadsUpEdge;
 
     public NotificationBackgroundView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -119,7 +122,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 R.color.notification_state_color_light);
         mDarkColoredStatefulColors = getResources().getColorStateList(
                 R.color.notification_state_color_dark);
-        mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
+        if (TallyShell.isEnabled()) {
+            mNormalColor = mContext.getColor(de.diamaneos.tally.R.color.tally_surface);
+        } else {
+            mNormalColor = SurfaceEffectColors.surfaceEffect1(getContext());
+        }
         mBlurRadius = getResources().getDimensionPixelSize(
                 R.dimen.notification_background_blur_radius);
     }
@@ -401,6 +408,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
             mBackground.setCallback(this);
             setTint(mTintColor);
         }
+        if (mTallyHeadsUpEdge) {
+            applyTallyEdge();
+        }
         if (mBackground instanceof RippleDrawable) {
             ((RippleDrawable) mBackground).setForceSoftware(true);
         }
@@ -423,6 +433,32 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return wrapper.getDrawable();
         }
         return layer;
+    }
+
+    /**
+     * Tally: draws the card's hairline in the outline colour while the card floats over the screen
+     * as a heads-up, as the prototype's heads-up, and in the outline variant, the card's own,
+     * everywhere else.
+     */
+    public void setTallyHeadsUpEdge(boolean headsUp) {
+        if (mTallyHeadsUpEdge == headsUp) {
+            return;
+        }
+        mTallyHeadsUpEdge = headsUp;
+        applyTallyEdge();
+    }
+
+    private void applyTallyEdge() {
+        if (!(mBackground instanceof LayerDrawable)) {
+            return;
+        }
+        ((GradientDrawable) getBaseBackgroundLayer().mutate()).setStroke(
+                getResources().getDimensionPixelSize(
+                        de.diamaneos.tally.R.dimen.tally_stroke_hairline),
+                mContext.getColor(mTallyHeadsUpEdge
+                        ? de.diamaneos.tally.R.color.tally_outline
+                        : de.diamaneos.tally.R.color.tally_outline_variant));
+        invalidate();
     }
 
     public void setTint(int tintColor) {

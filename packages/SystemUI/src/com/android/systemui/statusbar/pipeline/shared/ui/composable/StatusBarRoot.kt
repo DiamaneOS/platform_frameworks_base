@@ -159,8 +159,12 @@ import com.android.systemui.statusbar.systemstatusicons.domain.interactor.System
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
 import com.android.systemui.statusbar.ui.viewmodel.StatusBarRegionSamplingViewModel
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.privacy.ProvideTallyStatusBarArea
+import com.android.systemui.tally.privacy.TallyIndicatorArea
 import com.android.systemui.util.boundsOnScreen
 import com.android.wm.shell.shared.bubbles.ContextUtils.isRtl
+import dagger.Lazy
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.DisposableHandle
@@ -191,9 +195,11 @@ constructor(
     private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     @DisplayAware private val statusBarContentInsetsViewModel: StatusBarContentInsetsViewModel,
     private val shadeWindowRootView: WindowRootView,
+    private val tallyIndicatorArea: Lazy<TallyIndicatorArea>? = null,
 ) {
     fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
         val composeView = ComposeView(root.context)
+        val tallyArea = if (TallyShell.isEnabled) tallyIndicatorArea?.get() else null
 
         var windowInsets by mutableStateOf<WindowInsets?>(null)
 
@@ -236,6 +242,7 @@ constructor(
                                     statusBarRegionSamplingViewModelFactory,
                                 onViewCreated = andThen,
                                 modifier = Modifier.sysUiResTagContainer(),
+                                tallyIndicatorArea = tallyArea,
                             )
                         }
 
@@ -289,6 +296,7 @@ fun StatusBarRoot(
     statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     onViewCreated: (ViewGroup) -> Unit,
     modifier: Modifier = Modifier,
+    tallyIndicatorArea: TallyIndicatorArea? = null,
 ) {
     val displayId = parent.context.displayId
     val statusBarViewModel =
@@ -390,6 +398,7 @@ fun StatusBarRoot(
                     headlineComposer = headlineComposer,
                     headlineViewModel = headlineViewModel,
                     agentIconViewModel = agentIconViewModel,
+                    tallyIndicatorArea = tallyIndicatorArea,
                 )
 
                 touchableExclusionRegionDisposableHandle =
@@ -578,6 +587,7 @@ private fun addStartSideComposable(
     headlineComposer: Headline,
     headlineViewModel: HeadlineViewModel?,
     agentIconViewModel: AgentIconViewModel?,
+    tallyIndicatorArea: TallyIndicatorArea? = null,
 ) {
     val startSideExceptHeadsUp =
         phoneStatusBarView.requireViewById<LinearLayout>(R.id.status_bar_start_side_except_heads_up)
@@ -644,13 +654,16 @@ private fun addStartSideComposable(
                                 enter = fadeIn(),
                                 exit = fadeOut(),
                             ) {
-                                OngoingActivityChips(
-                                    chips = chipsVisibilityModel.chips,
-                                    iconViewStore = iconViewStore,
-                                    onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
-                                    modifier =
-                                        Modifier.sysUiResTagContainer().widthIn(max = chipsMaxWidth),
-                                )
+                                // Tally: the capture chips take their colours from the area under them.
+                                ProvideTallyStatusBarArea(tallyIndicatorArea) {
+                                    OngoingActivityChips(
+                                        chips = chipsVisibilityModel.chips,
+                                        iconViewStore = iconViewStore,
+                                        onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
+                                        modifier =
+                                            Modifier.sysUiResTagContainer().widthIn(max = chipsMaxWidth),
+                                    )
+                                }
                             }
                         }
                     }
