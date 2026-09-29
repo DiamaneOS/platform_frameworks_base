@@ -16,6 +16,7 @@
 
 package com.android.settingslib.spa.widget.preference
 
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,10 @@ fun MainSwitchPreference(model: SwitchPreferenceModel) {
 
 @Composable
 internal fun MainSwitchPreference(model: SwitchPreferenceModel, modifier: Modifier) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        TallyMainSwitchRow(model, modifier)
+        return
+    }
     Surface(
         modifier = Modifier.padding(SettingsSpace.small1),
         color = MaterialTheme.colorScheme.primaryContainer,
