@@ -116,10 +116,14 @@ public class SettingsSpinnerAdapter<T> extends ArrayAdapter<T> {
         T item = getItem(position);
         textView.setText(item == null ? "" : item.toString());
         if (SettingsThemeHelper.isExpressiveTheme(getContext())) {
-            textView.setTextColor((isSelected) ? mDropdownSelectedColor : mDropdownColor);
+            // Tally: one colour for every entry. The check is the selection's mark.
+            textView.setTextColor(mDropdownColor);
         }
         if (iconView != null) {
-            iconView.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+            // Tally: the check marks the selected entry in the entries' own colour, and the other
+            // entries keep its room, so every entry's words start in one place (the Tally menu).
+            iconView.setImageTintList(mDropdownColor);
+            iconView.setVisibility(isSelected ? View.VISIBLE : View.INVISIBLE);
         }
 
         ViewCompat.setAccessibilityDelegate(view, new AccessibilityDelegateCompat() {

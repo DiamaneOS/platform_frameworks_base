@@ -18,6 +18,8 @@
 <resources>
     <style name="Base.SettingsLibButtonStyle.Expressive.Filled"
         parent="@style/Widget.Material3Expressive.Button">
+        <!-- Tally: a key (radius 8), not a pill -->
+        <item name="shapeAppearance">@style/ShapeAppearance.SettingsLib.Tally.Key</item>
         <item name="android:theme">@style/Theme.Material3.DynamicColors.DayNight</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -42,6 +44,8 @@
 
     <style name="Base.SettingsLibButtonStyle.Expressive.Icon.Filled"
         parent="@style/Widget.Material3Expressive.Button.IconButton.Filled">
+        <!-- Tally: a key (radius 8), not a pill -->
+        <item name="shapeAppearance">@style/ShapeAppearance.SettingsLib.Tally.Key</item>
         <item name="android:theme">@style/Theme.Material3.DynamicColors.DayNight</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -62,6 +66,8 @@
 
     <style name="Base.SettingsLibButtonStyle.Expressive.Tonal"
         parent="@style/Widget.Material3Expressive.Button.TonalButton">
+        <!-- Tally: a key (radius 8), not a pill -->
+        <item name="shapeAppearance">@style/ShapeAppearance.SettingsLib.Tally.Key</item>
         <item name="android:theme">@style/Theme.Material3.DynamicColors.DayNight</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -86,6 +92,8 @@
 
     <style name="Base.SettingsLibButtonStyle.Expressive.Icon.Tonal"
         parent="@style/Widget.Material3Expressive.Button.IconButton.Tonal">
+        <!-- Tally: a key (radius 8), not a pill -->
+        <item name="shapeAppearance">@style/ShapeAppearance.SettingsLib.Tally.Key</item>
         <item name="android:theme">@style/Theme.Material3.DynamicColors.DayNight</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -106,6 +114,8 @@
 
     <style name="Base.SettingsLibButtonStyle.Expressive.Outline"
         parent="@style/Widget.Material3Expressive.Button.OutlinedButton">
+        <!-- Tally: a key (radius 8), not a pill -->
+        <item name="shapeAppearance">@style/ShapeAppearance.SettingsLib.Tally.Key</item>
         <item name="android:theme">@style/Theme.Material3.DynamicColors.DayNight</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

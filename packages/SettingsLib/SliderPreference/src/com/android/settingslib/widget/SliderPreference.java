@@ -21,6 +21,7 @@ import static android.view.HapticFeedbackConstants.CLOCK_TICK;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.text.TextUtils;
@@ -410,6 +411,9 @@ public class SliderPreference extends Preference {
             mSlider.setThumbTrackGapSize(mThumbTrackGapSize);
             mSlider.setTickActiveRadius(mTickRadius);
             mSlider.setTickInactiveRadius(mTickRadius);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                TallySliderMeter.applyTallyMeter(mSlider);
+            }
         }
 
         TextView startText = (TextView) holder.findViewById(android.R.id.text1);
