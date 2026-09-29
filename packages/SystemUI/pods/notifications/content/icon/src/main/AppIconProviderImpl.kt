@@ -29,8 +29,11 @@ import com.android.internal.R
 import com.android.launcher3.icons.BaseIconFactory
 import com.android.launcher3.icons.BaseIconFactory.IconOptions
 import com.android.launcher3.icons.BitmapInfo
+import com.android.launcher3.icons.IconThemeController
 import com.android.launcher3.icons.mono.ColorList
 import com.android.launcher3.icons.mono.MonoIconThemeController
+import com.android.launcher3.icons.tally.TallyAppKeys
+import com.android.launcher3.icons.tally.TallyColourIconThemeController
 import com.android.launcher3.util.UserIconInfo
 import com.android.systemui.Dumpable
 import com.android.systemui.dagger.SysUISingleton
@@ -39,7 +42,11 @@ import com.android.systemui.dump.util.asIndenting
 import com.android.systemui.dump.util.printSection
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.util.dimens.dpToPx
+import com.android.systemui.tally.icons.TallyIconStyle
+import com.android.systemui.tally.icons.TallyIconStyleRepository
 import com.android.systemui.util.time.SystemClock
+import de.diamaneos.systemui.Flags as DiamaneosFlags
+import de.diamaneos.tally.R as TallyR
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlin.math.ceil
@@ -50,8 +57,9 @@ class AppIconProviderImpl
 constructor(
     @ShadeDisplayAware private val sysuiContext: Context,
     dumpManager: DumpManager,
-    systemClock: SystemClock,
+    private val systemClock: SystemClock,
     private val appIconHelper: AppIconHelper,
+    private val tallyIconStyle: TallyIconStyleRepository,
 ) : AppIconProvider, Dumpable {
     init {
         dumpManager.registerNormalDumpable(TAG, this)
@@ -65,31 +73,75 @@ constructor(
 
     private val standardIconFactory: BaseIconFactory
         get() =
-            BaseIconFactory(
-                context = sysuiContext,
-                fullResIconDpi = densityDpi,
-                iconBitmapSize = iconSize,
-                // Initialize the controller so that we can support themed icons.
+            standardIconFactory(
                 themeController =
-                    if (notificationsRedesignThemedAppIcons())
-                        MonoIconThemeController(
-                            shouldForceThemeIcon = true,
-                            colorProvider = { ctx ->
-                                val res = ctx.resources
-                                val bgColor = res.getColor(R.color.materialColorPrimary, null)
-                                val foregroundColor =
-                                    res.getColor(R.color.materialColorSurfaceContainerHigh, null)
-                                ColorList(
-                                    iconBackgroundColor = bgColor,
-                                    iconForegroundColor = foregroundColor,
-                                    iconAdaptiveBackgroundColor = bgColor,
-                                    badgeBackgroundColor = bgColor,
-                                    badgeForegroundColor = foregroundColor,
-                                )
-                            },
-                        )
-                    else null,
+                    if (notificationsRedesignThemedAppIcons()) themedController() else null
             )
+
+    /** The factory for standard-appearance icons, themed by [themeController]. */
+    private fun standardIconFactory(themeController: IconThemeController?) =
+        BaseIconFactory(
+            context = sysuiContext,
+            fullResIconDpi = densityDpi,
+            iconBitmapSize = iconSize,
+            // Initialize the controller so that we can support themed icons.
+            themeController = themeController,
+        )
+
+    /** Themed icons: every app's monochrome glyph on the theme's primary colour. */
+    private fun themedController(): IconThemeController =
+        MonoIconThemeController(
+            shouldForceThemeIcon = true,
+            colorProvider = { ctx ->
+                val res = ctx.resources
+                val bgColor = res.getColor(R.color.materialColorPrimary, null)
+                val foregroundColor =
+                    res.getColor(R.color.materialColorSurfaceContainerHigh, null)
+                ColorList(
+                    iconBackgroundColor = bgColor,
+                    iconForegroundColor = foregroundColor,
+                    iconAdaptiveBackgroundColor = bgColor,
+                    badgeBackgroundColor = bgColor,
+                    badgeForegroundColor = foregroundColor,
+                )
+            },
+        )
+
+    /** The icon style to draw in, or null when Tally is off. */
+    private val tallyStyle: TallyIconStyle?
+        get() = if (DiamaneosFlags.tallyShell()) tallyIconStyle.style.value else null
+
+    /** DiamaneOS Tally: the Colour style's keys, from the Tally tokens. */
+    private val colourController by lazy {
+        TallyColourIconThemeController(
+            TallyAppKeys.load(
+                sysuiContext.resources,
+                TallyR.array.tally_app_key_packages,
+                TallyR.array.tally_app_key_plates,
+                TallyR.array.tally_app_key_glyphs,
+            )
+        )
+    }
+
+    @WorkerThread
+    private fun standardIconFactoryFor(
+        style: TallyIconStyle?,
+        packageName: String,
+    ): BaseIconFactory =
+        when (style) {
+            null -> standardIconFactory
+            TallyIconStyle.MINIMAL -> standardIconFactory(themedController())
+            TallyIconStyle.COLOUR ->
+                standardIconFactory(colourController.forPackage(sysuiContext, packageName))
+            TallyIconStyle.NONE -> standardIconFactory(themeController = null)
+        }
+
+    private fun isStandardIconThemed(style: TallyIconStyle?): Boolean =
+        when (style) {
+            null -> notificationsRedesignThemedAppIcons()
+            TallyIconStyle.NONE -> false
+            else -> true
+        }
 
     private val skeletonIconFactory: BaseIconFactory
         get() =
@@ -135,33 +187,69 @@ constructor(
                     ),
             )
 
-    /** Cache of standard-appearance icons as used in the notification row and guts */
-    private val standardCache = AppIconCache(systemClock = systemClock)
+    private class LookCaches(val look: IconLook, systemClock: SystemClock) {
+        /** Cache of standard-appearance icons as used in the notification row and guts */
+        val standard = AppIconCache(systemClock = systemClock)
 
-    /** Cache of black and white icons for use on AOD */
-    private val skeletonCache = AppIconCache(systemClock = systemClock)
+        /** Cache of black and white icons for use on AOD */
+        val skeleton = AppIconCache(systemClock = systemClock)
 
-    /** Cache of transparent icons for use on bridged notifications */
-    private val transparentCache = AppIconCache(systemClock = systemClock)
+        /** Cache of transparent icons for use on bridged notifications */
+        val transparent = AppIconCache(systemClock = systemClock)
+    }
+
+    @Volatile private var caches: LookCaches? = null
+
+    private data class IconLook(
+        val densityDpi: Int,
+        val iconSize: Int,
+        val background: Int,
+        val foreground: Int,
+        val tallyStyle: TallyIconStyle?,
+    )
+
+    private fun cachesForCurrentLook(): LookCaches {
+        val res = sysuiContext.resources
+        val look =
+            IconLook(
+                densityDpi = res.configuration.densityDpi,
+                iconSize = iconSize,
+                background = res.getColor(R.color.materialColorPrimary, null),
+                foreground = res.getColor(R.color.materialColorSurfaceContainerHigh, null),
+                tallyStyle = tallyStyle,
+            )
+        caches?.let { if (it.look == look) return it }
+        synchronized(this) {
+            caches?.let { if (it.look == look) return it }
+            return LookCaches(look, systemClock).also { caches = it }
+        }
+    }
 
     override fun getOrFetchAppIcon(
         packageName: String,
         userHandle: UserHandle,
         instanceKey: String,
-    ): Drawable =
-        standardCache.getOrFetchAppIcon(
+    ): Drawable {
+        val currentCaches = cachesForCurrentLook()
+        val style = currentCaches.look.tallyStyle
+        return currentCaches.standard.getOrFetchAppIcon(
             packageName = packageName,
             userHandle = userHandle,
             drawableInstanceKey = instanceKey,
             createDrawable = {
-                it.createIconDrawable(themed = notificationsRedesignThemedAppIcons())
+                it.createIconDrawable(themed = isStandardIconThemed(style))
             },
         ) {
-            fetchAppIconBitmapInfo(standardIconFactory, packageName, userHandle)
+            fetchAppIconBitmapInfo(
+                standardIconFactoryFor(style, packageName),
+                packageName,
+                userHandle,
+            )
         }
+    }
 
     override fun getOrFetchSkeletonAppIcon(packageName: String, userHandle: UserHandle): Drawable =
-        skeletonCache.getOrFetchAppIcon(
+        cachesForCurrentLook().skeleton.getOrFetchAppIcon(
             packageName = packageName,
             userHandle = null, // these aren't badged, so they don't need to be sharded by user
             drawableInstanceKey = "SKELETON",
@@ -177,7 +265,7 @@ constructor(
         userHandle: UserHandle,
         instanceKey: String,
     ): Drawable =
-        transparentCache.getOrFetchAppIcon(
+        cachesForCurrentLook().transparent.getOrFetchAppIcon(
             packageName = packageName,
             userHandle = null, // these aren't badged, so they don't need to be sharded by user
             drawableInstanceKey =
@@ -262,8 +350,8 @@ constructor(
 
     override fun dump(pwOrig: PrintWriter, args: Array<out String>) {
         val pw = pwOrig.asIndenting()
-        pw.printSection("standard cache") { standardCache.dump(pw, args) }
-        pw.printSection("skeleton cache") { skeletonCache.dump(pw, args) }
+        pw.printSection("standard cache") { (caches?.standard ?: AppIconCache(systemClock)).dump(pw, args) }
+        pw.printSection("skeleton cache") { (caches?.skeleton ?: AppIconCache(systemClock)).dump(pw, args) }
         pw.printSection("icon factory info") {
             val standardIconFactory = standardIconFactory
             pw.println("fullResIconDpi = ${standardIconFactory.fullResIconDpi}")

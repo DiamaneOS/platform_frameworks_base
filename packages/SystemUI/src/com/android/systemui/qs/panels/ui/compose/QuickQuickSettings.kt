@@ -35,6 +35,8 @@ import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.QuickQuickSettingsViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements.toElementKey
 import com.android.systemui.res.R
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.shade.TallyQuickQuickSettings
 
 @Composable
 fun ContentScope.QuickQuickSettings(
@@ -43,6 +45,10 @@ fun ContentScope.QuickQuickSettings(
     listening: () -> Boolean,
     enableRevealEffect: Boolean = false,
 ) {
+    if (TallyShell.isEnabled) {
+        TallyQuickQuickSettings(viewModel, listening, modifier, enableRevealEffect)
+        return
+    }
     val columns = viewModel.columns
     val sizedTiles = viewModel.tileViewModels
     val tiles = sizedTiles.fastMap { it.tile }

@@ -85,6 +85,10 @@ android_library {
         "com_android_systemui_flags_lib",
         "libprotobuf-java-lite",
         "kotlinx_coroutines",
+        // Tally: the shell's radii for PlatformTheme's shapes and PlatformButton
+        // (com.android.compose.theme.TallyShapes), behind the Tally flag.
+        "de_diamaneos_systemui_flags_lib",
+        "tallytokens",
     ],
 
     kotlincflags: [

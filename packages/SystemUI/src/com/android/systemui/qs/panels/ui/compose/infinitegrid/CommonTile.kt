@@ -252,11 +252,18 @@ fun SmallTileContent(
     modifier: Modifier = Modifier,
     size: @Composable () -> Dp = { CommonTileDefaults.SmallTileIconSize },
     animateToEnd: Boolean = false,
+    // DiamaneOS Tally: Tally's tiles take a new colour at once. Their lit field's wipe carries it.
+    animateColor: Boolean = true,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val icon = iconProvider(context)
-    val animatedColor by animateColorAsState(color, label = "QSTileIconColor")
+    val animatedColor by
+        if (animateColor) {
+            animateColorAsState(color, label = "QSTileIconColor")
+        } else {
+            rememberUpdatedState(color)
+        }
     val sizeValue = size()
     val iconModifier =
         modifier

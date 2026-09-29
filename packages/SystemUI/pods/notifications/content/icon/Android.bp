@@ -19,10 +19,18 @@ package {
 
 java_library {
     name: "com.android.systemui.notifications.content.icon_api",
-    defaults: ["sysui_api"],
+    defaults: [
+        "sysui_api",
+        "SystemUI_compile_dagger",
+    ],
+    libs: [
+        "dagger2",
+    ],
     static_libs: [
         // go/keep-sorted start
+        "SystemUISharedLib",
         "androidx.annotation_annotation",
+        "kotlinx_coroutines",
         // go/keep-sorted end
     ],
 }
@@ -43,7 +51,9 @@ java_library {
         "com.android.systemui.util.dimens_api",
         "com.android.systemui.util.time_api",
         "com_android_systemui_flags_lib",
+        "de_diamaneos_systemui_flags_lib",
         "iconloader_base",
+        "tallytokens",
         // go/keep-sorted end
     ],
     visibility: ["//vendor:__subpackages__"],

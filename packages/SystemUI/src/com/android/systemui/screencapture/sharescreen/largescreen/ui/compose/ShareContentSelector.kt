@@ -73,6 +73,8 @@ import com.android.systemui.screencapture.common.ui.viewmodel.CaptureCategoryVie
 import com.android.systemui.screencapture.common.ui.viewmodel.DisplaysViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.RecentTasksViewModel
 import com.android.systemui.screencapture.sharescreen.ui.viewmodel.ScreenCaptureShareScreenViewModel
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.switches.TallySwitch
 
 private val PREVIEW_MIN_HEIGHT = 140.dp
 internal val PREVIEW_MAX_HEIGHT = 224.dp
@@ -275,22 +277,30 @@ private fun AudioSwitch(categoryViewModel: CaptureCategoryViewModel) {
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            modifier = Modifier.height(20.dp).width(52.dp).clearAndSetSemantics {},
-            thumbContent =
-                if (checked) {
-                    {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(SwitchDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
-        )
+        if (TallyShell.isEnabled) {
+            TallySwitch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.height(20.dp).width(52.dp).clearAndSetSemantics {},
+            )
+        } else {
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.height(20.dp).width(52.dp).clearAndSetSemantics {},
+                thumbContent =
+                    if (checked) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+            )
+        }
     }
 }

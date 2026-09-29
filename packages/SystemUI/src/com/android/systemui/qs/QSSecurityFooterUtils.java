@@ -96,6 +96,7 @@ import com.android.systemui.statusbar.phone.SystemUIDialog;
 import com.android.systemui.statusbar.policy.SecurityController;
 import com.android.systemui.supervision.data.model.SupervisionModel;
 import com.android.systemui.supervision.shared.DeprecateDpmSupervisionApis;
+import com.android.systemui.tally.TallyShell;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
@@ -498,7 +499,7 @@ public class QSSecurityFooterUtils implements DialogInterface.OnClickListener {
                     },
                     Flags.qsSecurityDialogUseThemedContext()
                         ? themedContext : mShadeDialogContextInteractor.getContext(),
-                    0 /* theme */,
+                    TallyShell.isEnabled() ? SystemUIDialog.DEFAULT_THEME : 0 /* theme */,
                     true /* dismissOnDeviceLock */,
                     true /* shouldAcsdDismissDialog */
                 );
@@ -508,6 +509,9 @@ public class QSSecurityFooterUtils implements DialogInterface.OnClickListener {
                         ? settingsButtonText : getNegativeButton(), this);
 
                 mDialog.setView(dialogView);
+                if (TallyShell.isEnabled()) {
+                    QSSecurityFooterTallyDialog.fitTallyDialog(mDialog, dialogView);
+                }
                 DialogTransitionAnimator.Controller controller =
                         expandable != null ? expandable.dialogTransitionController(new DialogCuj(
                                 InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN, INTERACTION_JANK_TAG))
