@@ -154,8 +154,37 @@ constructor(
     private fun NotificationChipModel.toPrunedModel(
         expandable: Expandable?
     ): PrunedNotificationChipModel {
-        // Chips are never shown when locked, so it's safe to use the version with sensitive content
+        // Chips can show while the device is locked (for example over an app shown on top of the
+        // lock screen), so only use the private version if the content isn't sensitive right now.
         val content = promotedContent.privateVersion
+
+        if (isSensitive) {
+            // Show only the short critical text of the app's public version, or else just the
+            // icon: never private text or time. The public version is the private one itself if
+            // the notification didn't need redaction when its content was last extracted.
+            val publicVersion =
+                promotedContent.publicVersion.takeIf { it !== promotedContent.privateVersion }
+            return PrunedNotificationChipModel(
+                key = key,
+                packageName = packageName,
+                appName = appName,
+                componentName = componentName,
+                expandable = expandable,
+                chipAppIcon = content.chipAppIcon,
+                textVariants =
+                    (publicVersion?.compactContent as? ResolvedBasicCompactContent)
+                        ?.text
+                        ?.takeUnless { it is Notification.Metric.TimeDifference }
+                        ?.toValueString(context)
+                        ?.textVariants,
+                chronometer = null,
+                chronometerFormat = OngoingActivityChipModel.Content.Timer.Format.CHRONOMETER,
+                semanticStyle = null,
+                isAppVisible = isAppVisible,
+                instanceId = instanceId,
+                isScreenShareNotification = isScreenShareNotification,
+            )
+        }
 
         val compactContent = content.compactContent
         if (compactContent !is ResolvedBasicCompactContent) {
