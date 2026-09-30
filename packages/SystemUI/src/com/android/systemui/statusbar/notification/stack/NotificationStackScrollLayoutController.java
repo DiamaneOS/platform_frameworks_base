@@ -91,6 +91,7 @@ import com.android.systemui.statusbar.DragDownHelper;
 import com.android.systemui.statusbar.LockscreenShadeTransitionController;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.UserChangedListener;
+import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.StatusBarState;
@@ -206,6 +207,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private final DisplayStateInteractor mDisplayStateInteractor;
     private final SharedContainerTransitionAnimator mSharedContainerTransitionAnimator;
     private final JavaAdapter mJavaAdapter;
+    private final Provider<NotificationShadeWindowController> mNotificationShadeWindowController;
 
     private final GroupExpansionManager mGroupExpansionManager;
     private NotificationStackScrollLayout mView;
@@ -925,7 +927,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             HeadsUpNotificationInteractor headsUpNotificationInteractor,
             DisplayStateInteractor displayStateInteractor,
             SharedContainerTransitionAnimator sharedContainerTransitionAnimator,
-            JavaAdapter javaAdapter) {
+            JavaAdapter javaAdapter,
+            Provider<NotificationShadeWindowController> notificationShadeWindowController) {
         mView = view;
         mViewBinder = viewBinder;
         mStackStateLogger = stackLogger;
@@ -984,6 +987,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mDisplayStateInteractor = displayStateInteractor;
         mSharedContainerTransitionAnimator = sharedContainerTransitionAnimator;
         mJavaAdapter = javaAdapter;
+        mNotificationShadeWindowController = notificationShadeWindowController;
         if (SceneContainerFlag.isEnabled()) {
             mWakeUpCoordinator.setStackScroller(this);
         }
@@ -1000,6 +1004,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mView.setTouchHandler(mTouchHandler);
         mView.setResetUserExpandedStatesRunnable(mNotificationsController::resetUserExpandedStates);
         mView.setClearAllAnimationListener(this::onAnimationEnd);
+        mView.setAnimationRunningListener(running ->
+                mNotificationShadeWindowController.get().setNotificationStackAnimating(running));
         mView.setClearAllListener((selection) -> mUiEventLogger.log(
                 NotificationPanelEvent.fromSelection(selection)));
         mView.setClearAllFinishedWhilePanelExpandedRunnable(() -> {
