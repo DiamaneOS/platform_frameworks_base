@@ -695,6 +695,7 @@ private class TestController(nssl: NotificationStackScrollLayout, private val si
         /* displayStateInteractor = */ mock(),
         /* sharedContainerTransitionAnimator = */ mock(),
         /* javaAdapter = */ mock(),
+        /* notificationShadeWindowController = */ { mock() },
     ) {
     val capturedEvents = ArrayList<MotionEvent>()
 
