@@ -220,6 +220,7 @@ private class ActiveNotificationsStoreBuilder(
             callType = sbn.toCallType(),
             promotedContent = promotedNotificationContentModels,
             briefContent = notificationBriefContentModel,
+            isSensitive = isSensitive.value,
             requestedPromotion = sbn.notification.isRequestPromotedOngoing,
             isScreenShareNotification = sbn.notification.isScreenShareNotification(),
             isAgentTaskHidingStatusBarIcon = isAgentTaskHidingStatusBarIcon(),
@@ -262,6 +263,7 @@ private fun ActiveNotificationsStore.createOrReuseNotif(
     callType: CallType,
     promotedContent: PromotedNotificationContentModels?,
     briefContent: NotificationBriefContentModel?,
+    isSensitive: Boolean,
     requestedPromotion: Boolean,
     isScreenShareNotification: Boolean,
     isAgentTaskHidingStatusBarIcon: Boolean,
@@ -294,6 +296,7 @@ private fun ActiveNotificationsStore.createOrReuseNotif(
             callType = callType,
             promotedContent = promotedContent,
             briefContent = briefContent,
+            isSensitive = isSensitive,
             requestedPromotion = requestedPromotion,
             isScreenShareNotification = isScreenShareNotification,
             isAgentTaskHidingStatusBarIcon = isAgentTaskHidingStatusBarIcon,
@@ -326,6 +329,7 @@ private fun ActiveNotificationsStore.createOrReuseNotif(
             callType = callType,
             promotedContent = promotedContent,
             briefContent = briefContent,
+            isSensitive = isSensitive,
             requestedPromotion = requestedPromotion,
             isScreenShareNotification = isScreenShareNotification,
             isAgentTaskHidingStatusBarIcon = isAgentTaskHidingStatusBarIcon,
@@ -359,6 +363,7 @@ private fun ActiveNotificationModel.isCurrent(
     callType: CallType,
     promotedContent: PromotedNotificationContentModels?,
     briefContent: NotificationBriefContentModel?,
+    isSensitive: Boolean,
     requestedPromotion: Boolean,
     isScreenShareNotification: Boolean,
     isAgentTaskHidingStatusBarIcon: Boolean,
@@ -392,6 +397,7 @@ private fun ActiveNotificationModel.isCurrent(
         // recreating the active notification model constantly?
         promotedContent != this.promotedContent -> false
         briefContent != this.briefContent -> false
+        isSensitive != this.isSensitive -> false
         requestedPromotion != this.requestedPromotion -> false
         isScreenShareNotification != this.isScreenShareNotification -> false
         isAgentTaskHidingStatusBarIcon != this.isAgentTaskHidingStatusBarIcon -> false

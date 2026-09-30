@@ -30,6 +30,11 @@ data class NotificationChipModel(
     /** The component name associated with the chip's notification's intent. */
     val componentName: ComponentName?,
     val promotedContent: PromotedNotificationContentModels,
+    /**
+     * True if the notification's content is sensitive right now, so the chip must not show
+     * [PromotedNotificationContentModels.privateVersion].
+     */
+    val isSensitive: Boolean,
     /** The time when the notification first appeared as promoted. */
     val creationTime: Long,
     /** True if the app managing this notification is currently visible to the user. */

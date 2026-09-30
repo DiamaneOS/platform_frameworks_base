@@ -135,6 +135,7 @@ constructor(
             componentName = contentIntent?.intent?.component,
             isScreenShareNotification = this.isScreenShareNotification,
             promotedContent = promotedContent,
+            isSensitive = isSensitive,
             creationTime = creationTime,
             isAppVisible = appVisibility.isAppCurrentlyVisible,
             lastAppVisibleTime = appVisibility.lastAppVisibleTime,
