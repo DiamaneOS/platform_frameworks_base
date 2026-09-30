@@ -122,6 +122,13 @@ public interface NotificationShadeWindowController extends RemoteInputController
     /** Sets the current pinned status of heads up. */
     default void setHeadsUpPinnedStatus(PinnedStatus pinnedStatus) {}
 
+    /**
+     * Called when a batch of notification stack animations starts (adding, removing, moving or
+     * resizing notifications, heads-up), and when all of them have ended. While they run, the
+     * window may ask for the display's peak refresh rate.
+     */
+    default void setNotificationStackAnimating(boolean animating) {}
+
     /** Gets whether the wallpaper is showing or not. */
     default boolean isShowingWallpaper() {
         return false;

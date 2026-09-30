@@ -78,6 +78,7 @@ import com.android.systemui.statusbar.DragDownHelper;
 import com.android.systemui.statusbar.LockscreenShadeTransitionController;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.UserChangedListener;
+import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
 import com.android.systemui.statusbar.notification.DynamicPrivacyController;
@@ -192,6 +193,7 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     @Mock private SharedContainerTransitionAnimator mSharedContainerTransitionAnimator;
     @Mock private JavaAdapter mJavaAdapter;
     @Mock private StateFlow<Boolean> mIsLargeScreenFlow;
+    @Mock private NotificationShadeWindowController mNotificationShadeWindowController;
 
     @Captor
     private ArgumentCaptor<Runnable> mSensitiveStateListenerArgumentCaptor;
@@ -1290,7 +1292,8 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
                 mHeadsUpNotificationInteractor,
                 mDisplayStateInteractor,
                 mSharedContainerTransitionAnimator,
-                mJavaAdapter);
+                mJavaAdapter,
+                () -> mNotificationShadeWindowController);
     }
 
 
