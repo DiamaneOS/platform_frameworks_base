@@ -11,12 +11,14 @@ import android.hardware.usb.UsbManager;
 import android.hardware.usb.UsbPort;
 import android.hardware.usb.UsbPortStatus;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemProperties;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.Slog;
@@ -28,6 +30,7 @@ import com.android.server.utils.Slogf;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 
 public class UsbPortSecurityHooks {
     private static final String TAG = UsbPortSecurityHooks.class.getSimpleName();
@@ -72,7 +75,30 @@ public class UsbPortSecurityHooks {
         int initialMode = UsbPortSecurity.MODE_SETTING.get();
         Slogf.d(TAG, "initial value of persist.security.usb_mode: %d", initialMode);
 
+        // DiamaneOS: on debuggable builds a restrictive mode never outlives a reboot, so a test
+        // phone always comes back with USB data on. Clearing the property restores the build's
+        // default, which is On here. User builds keep the stored mode.
+        if (Build.IS_DEBUGGABLE && initialMode != UsbPortSecurity.MODE_ALL_PORTS_ENABLED) {
+            Slogf.w(TAG, "debuggable build: resetting persist.security.usb_mode %d to On",
+                    initialMode);
+            try {
+                SystemProperties.set(UsbPortSecurity.MODE_SETTING.getKey(), "");
+            } catch (RuntimeException e) {
+                // the ports still come up enabled for this boot
+                Slog.e(TAG, "unable to reset persist.security.usb_mode", e);
+            }
+            initialMode = UsbPortSecurity.MODE_ALL_PORTS_ENABLED;
+        }
+
         switch (initialMode) {
+            // DiamaneOS: on Pixels first-stage init starts user builds with the port off, so
+            // GrapheneOS sets no state for Off at boot. The FP6's boot cut (vendor init, user
+            // builds only) needs the charger firmware to be up and can miss the charger input, so
+            // Off is applied at boot as well.
+            case UsbPortSecurity.MODE_ALL_PORTS_DISABLED:
+                Slog.d(TAG, "USB-C port Off at boot");
+                setSecurityStateForAllPortsInner(ctx, PortSecurityState.PORTS_DISABLED);
+                break;
             case UsbPortSecurity.MODE_CHARGING_ONLY:
             case UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED:
                 setSecurityStateForAllPortsInner(ctx, PortSecurityState.CHARGING_ONLY_IMMEDIATE);
@@ -109,11 +135,16 @@ public class UsbPortSecurityHooks {
                 Slog.d(TAG, "PortChangeReceiver: " + intent + ", extras " + intent.getExtras().deepCopy());
                 UsbPortStatus portStatus = intent.getParcelableExtra(UsbManager.EXTRA_PORT_STATUS,
                         UsbPortStatus.class);
-                if (portStatus.isConnected()) {
+                // DiamaneOS: a port can report a change without a status, for example while
+                // the Fairphone 6's charger firmware (which runs the Type-C port) restarts with
+                // its signal processor. Treat it as a disconnect, the stricter branch, instead
+                // of crashing system_server.
+                if (portStatus != null && portStatus.isConnected()) {
                     ++usbConnectEventCount;
                     Slog.d(TAG, "usbConnectEventCount: " + usbConnectEventCount);
                 } else {
-                    if (keyguardDismissedAtLeastOnce && prevKeyguardShowing != null && prevKeyguardShowing.booleanValue()) {
+                    if (keyguardDismissedAtLeastOnce && prevKeyguardShowing != null && prevKeyguardShowing.booleanValue()
+                            && !lockInertForDebugging) {
                         int setting = UsbPortSecurity.MODE_SETTING.get();
                         if (setting == UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED_AFU || setting == UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED) {
                             if (!isAnyUsbPortConnected()) {
@@ -134,6 +165,23 @@ public class UsbPortSecurityHooks {
 
     private ArraySet<String> halEnabledPorts = new ArraySet<>();
     private ArraySet<String> halDisabledPorts = new ArraySet<>();
+
+    // DiamaneOS: the USB HAL never sees the enableUsbData() requests handled here, so the port
+    // status it reports keeps saying that data is enabled. UsbManager.enableUsbDataSignal(true)
+    // (svc, a device owner) only passes a re-enable on for a port that reports
+    // DATA_STATUS_DISABLED_FORCE, so the re-enable never arrived and the port stayed in
+    // charging-only_immediate until a reboot. The port status now reports the disable requests
+    // held here (UsbPortAidl applies adjustUsbDataStatus() and re-reads the status after each
+    // request).
+    private static volatile Set<String> halDisabledPortsSnapshot = Set.of();
+
+    public static int adjustUsbDataStatus(String portName, int usbDataStatus) {
+        if (!isSupported() || !halDisabledPortsSnapshot.contains(portName)) {
+            return usbDataStatus;
+        }
+        return (usbDataStatus & ~UsbPortStatus.DATA_STATUS_ENABLED)
+                | UsbPortStatus.DATA_STATUS_DISABLED_FORCE;
+    }
 
     // implementation of the standard android.hardware.usb.IUsb.enableUsbDataSignal() API
     public static boolean onHalEnableUsbDataSignal(String portName, boolean enable,
@@ -178,6 +226,9 @@ public class UsbPortSecurityHooks {
         }
 
         Slog.d(TAG, "halDisabledPorts: " + Arrays.toString(halDisabledPorts.toArray()) + ", halEnabledPorts: " + Arrays.toString(halEnabledPorts.toArray()));
+        halDisabledPortsSnapshot = Set.copyOf(halDisabledPorts);
+        Slogf.d(TAG, "port status reports DATA_STATUS_DISABLED_FORCE for %s",
+                halDisabledPortsSnapshot);
 
         int setting = UsbPortSecurity.MODE_SETTING.get();
 
@@ -228,9 +279,25 @@ public class UsbPortSecurityHooks {
     private boolean keyguardDismissedAtLeastOnce;
     private Boolean prevKeyguardShowing; // intentionally using boxed boolean to have a null value
     private long keyguardShowingChangeCount;
+    // Counts port state changes, so a delayed change is dropped once a newer one was made.
+    private long portStateChangeCount;
 
     private int usbConnectEventCountBeforeLocked;
     private int usbConnectEventCount;
+
+    // DiamaneOS: on debuggable builds the lock-triggered modes do nothing while USB debugging is
+    // on, so a test phone keeps ADB when it locks. Setting debug.diamaneos.usb_port_security.test
+    // to 1 (cleared by a reboot) lets them act, for testing. User builds always apply them.
+    private boolean lockInertForDebugging;
+
+    private boolean isLockModeInertForDebugging() {
+        if (!Build.IS_DEBUGGABLE
+                || SystemProperties.getBoolean("debug.diamaneos.usb_port_security.test", false)) {
+            return false;
+        }
+        return Settings.Global.getInt(context.getContentResolver(),
+                Settings.Global.ADB_ENABLED, 0) != 0;
+    }
 
     void onKeyguardShowingStateChangedInner(Context ctx, boolean showing, int userId) {
         int setting = UsbPortSecurity.MODE_SETTING.get();
@@ -250,8 +317,17 @@ public class UsbPortSecurityHooks {
               || (keyguardDismissedAtLeastOnce && setting == UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED_AFU))
         {
             if (showing) {
-                setSecurityStateForAllPorts(PortSecurityState.CHARGING_ONLY);
-                usbConnectEventCountBeforeLocked = usbConnectEventCount;
+                lockInertForDebugging = isLockModeInertForDebugging();
+                if (lockInertForDebugging) {
+                    Slog.d(TAG, "USB debugging is on, ports stay enabled while locked");
+                } else {
+                    setSecurityStateForAllPorts(PortSecurityState.CHARGING_ONLY);
+                    usbConnectEventCountBeforeLocked = usbConnectEventCount;
+                }
+            } else if (lockInertForDebugging) {
+                // nothing was restricted at lock time
+                lockInertForDebugging = false;
+                setSecurityStateForAllPorts(PortSecurityState.PORTS_ENABLED);
             } else {
                 boolean forceReconnect = false;
                 if (!keyguardDismissedAtLeastOnce) {
@@ -276,12 +352,14 @@ public class UsbPortSecurityHooks {
                     Slog.d(TAG, "toggling USB ports");
                     setSecurityStateForAllPorts(PortSecurityState.PORTS_DISABLED);
                     final long curShowingChangeCount = keyguardShowingChangeCount;
+                    final long curPortStateChangeCount = portStateChangeCount;
                     final long delayMs = 1500;
                     handler.postDelayed(() -> {
-                        if (keyguardShowingChangeCount == curShowingChangeCount) {
+                        if (keyguardShowingChangeCount == curShowingChangeCount
+                                && portStateChangeCount == curPortStateChangeCount) {
                             setSecurityStateForAllPorts(PortSecurityState.PORTS_ENABLED);
                         } else {
-                            Slog.d(TAG, "showingChangeCount changed, skipping delayed enable");
+                            Slog.d(TAG, "showingChangeCount or port state changed, skipping delayed enable");
                         }
                     }, delayMs);
                 }
@@ -307,6 +385,7 @@ public class UsbPortSecurityHooks {
         if (!handler.getLooper().isCurrentThread()) {
             throw new IllegalStateException("setSecurityStateForAllPorts() must be called on the handler thread");
         }
+        ++portStateChangeCount;
 
         if (PortSecurityState.PORTS_ENABLED.equals(state) && !halDisabledPorts.isEmpty()) {
             Slogf.d(TAG, "setSecurityStateForAllPorts: ignoring enable request since halDisabledPorts is %s", Arrays.toString(halDisabledPorts.toArray()));
@@ -391,14 +470,16 @@ public class UsbPortSecurityHooks {
 
         if (delayStateUpdate) {
             final long curShowingChangeCount = keyguardShowingChangeCount;
+            final long curPortStateChangeCount = portStateChangeCount;
             // it's hard to setup a proper callback to avoid this hardcoded delay, would need to
             // modify init and kernel
             final long delayMs = 1500;
             handler.postDelayed(() -> {
-                if (keyguardShowingChangeCount == curShowingChangeCount) {
+                if (keyguardShowingChangeCount == curShowingChangeCount
+                        && portStateChangeCount == curPortStateChangeCount) {
                     setSecurityStateForAllPorts(state);
                 } else {
-                    Slog.d(TAG, "updateSetting: showingChangeCount changed, skipping delayed state change");
+                    Slog.d(TAG, "updateSetting: showingChangeCount or port state changed, skipping delayed state change");
                 }
             }, delayMs);
         } else {
