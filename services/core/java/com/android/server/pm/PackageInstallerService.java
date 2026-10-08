@@ -1095,6 +1095,13 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     throw new IllegalArgumentException("Invalid install mode: " + params.mode);
             }
 
+            // DiamaneOS: apps stay on internal storage, for every caller and flag. Adopted
+            // volumes are media only.
+            if (params.volumeUuid != null && !android.os.storage.VolumeInfo.ID_PRIVATE_INTERNAL
+                    .equals(params.volumeUuid)) {
+                throw new IllegalArgumentException("Apps stay on internal storage");
+            }
+
             // If caller requested explicit location, validity check it, otherwise
             // resolve the best internal or adopted location.
             if ((params.installFlags & PackageManager.INSTALL_INTERNAL) != 0) {
