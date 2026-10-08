@@ -667,6 +667,8 @@ class StorageManagerService extends IStorageManager.Stub
             this.rawPath = rawPath;
             this.canonicalPath = canonicalPath;
             this.ownerGid = UserHandle.getSharedAppGid(callingUid);
+            // DiamaneOS: the shared app gid is the same in every user. vold needs the caller's user as well.
+            this.userId = UserHandle.getUserId(callingUid);
             this.token = token;
             this.nonce = nonce;
             this.volId = volId;
@@ -676,6 +678,7 @@ class StorageManagerService extends IStorageManager.Stub
         final String canonicalPath;
 
         final int ownerGid;
+        final int userId;
 
         // Token of remote Binder caller
         final IObbActionListener token;
@@ -2561,6 +2564,8 @@ class StorageManagerService extends IStorageManager.Stub
     public void format(String volId) {
 
         super.format_enforcePermission();
+        // DiamaneOS: like adoption, only an admin may erase or forget storage.
+        enforceAdminUserOrSystemUser();
 
         final WatchedVolumeInfo vol = findVolumeByIdOrThrow(volId);
         final String fsUuid = vol.getFsUuid();
@@ -2622,6 +2627,8 @@ class StorageManagerService extends IStorageManager.Stub
     @Override
     public void partitionPublic(String diskId) {
         super.partitionPublic_enforcePermission();
+        // DiamaneOS: like adoption, only an admin may erase or forget storage.
+        enforceAdminUserOrSystemUser();
 
         final CountDownLatch latch = findOrCreateDiskScanLatch(diskId);
 
@@ -2705,6 +2712,8 @@ class StorageManagerService extends IStorageManager.Stub
     public void forgetVolume(String fsUuid) {
 
         super.forgetVolume_enforcePermission();
+        // DiamaneOS: like adoption, only an admin may erase or forget storage.
+        enforceAdminUserOrSystemUser();
 
         Objects.requireNonNull(fsUuid);
 
@@ -2731,6 +2740,8 @@ class StorageManagerService extends IStorageManager.Stub
     public void forgetAllVolumes() {
 
         super.forgetAllVolumes_enforcePermission();
+        // DiamaneOS: like adoption, only an admin may erase or forget storage.
+        enforceAdminUserOrSystemUser();
 
         synchronized (mLock) {
             for (int i = 0; i < mRecords.size(); i++) {
@@ -3278,10 +3289,11 @@ class StorageManagerService extends IStorageManager.Stub
         Objects.requireNonNull(token, "token cannot be null");
         Objects.requireNonNull(obbInfo, "obbInfo cannot be null");
 
-        validateObbInfo(obbInfo, rawPath);
+        // DiamaneOS: vold opens only the path checked here.
+        final String checkedPath = validateObbInfo(obbInfo, rawPath);
 
         final int callingUid = Binder.getCallingUid();
-        final ObbState obbState = new ObbState(rawPath, canonicalPath,
+        final ObbState obbState = new ObbState(rawPath, checkedPath,
                 callingUid, token, nonce, null);
         final ObbAction action = new MountObbAction(obbState, callingUid, obbInfo);
         mObbActionHandler.sendMessage(mObbActionHandler.obtainMessage(OBB_RUN_ACTION, action));
@@ -3290,7 +3302,8 @@ class StorageManagerService extends IStorageManager.Stub
             Slog.i(TAG, "Send to OBB handler: " + action.toString());
     }
 
-    private void validateObbInfo(ObbInfo obbInfo, String rawPath) {
+    /** Checks the OBB path against the caller and returns its canonical form, the path vold may open. */
+    private String validateObbInfo(ObbInfo obbInfo, String rawPath) {
         String obbFilePath;
         try {
             obbFilePath = new File(rawPath).getCanonicalPath();
@@ -3316,6 +3329,7 @@ class StorageManagerService extends IStorageManager.Stub
         } else {
             throw new SecurityException("Invalid path to Obb file : " + obbFilePath);
         }
+        return obbFilePath;
     }
 
     @Override
@@ -4491,7 +4505,8 @@ class StorageManagerService extends IStorageManager.Stub
             }
 
             try {
-                mObbState.volId = mVold.createObb(mObbState.canonicalPath, mObbState.ownerGid);
+                mObbState.volId = mVold.createObb(mObbState.canonicalPath, mObbState.ownerGid,
+                        mObbState.userId);
                 mVold.mount(mObbState.volId, 0, -1, null);
 
                 if (DEBUG_OBB)
@@ -5342,7 +5357,7 @@ class StorageManagerService extends IStorageManager.Stub
             return false;
         }
         // Consider mounted and visible volumes.
-        boolean mountCondition = vol.isMountedWritable();
+        boolean mountCondition = vol.isMountedReadable();
         boolean visibilityCondition = vol.isVisible();
         // Alter conditions suitably for pluggables on Desktop.
         if (enableHsumMountRestrictionsForPluggables() && isPluggable(vol)) {
