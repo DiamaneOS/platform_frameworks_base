@@ -13,7 +13,8 @@ public class WidevineProvisioningSettings {
     @Hide public static final int WV_GRAPHENEOS_PROXY = 0;
     @Hide public static final int WV_STANDARD_SERVER = 1;
 
-    private static final String WV_GRAPHENEOS_PROXY_HOSTNAME = "widevineprovisioning.grapheneos.org";
+    // DiamaneOS: the proxy choice uses the DiamaneOS proxy.
+    private static final String WV_GRAPHENEOS_PROXY_HOSTNAME = "widevineprovisioning.diamaneos.de";
 
     @Hide public static final IntSysProperty SERVER_SETTING = new IntSysProperty(
             "persist.sys.widevine_provisioning_server", WV_GRAPHENEOS_PROXY,
