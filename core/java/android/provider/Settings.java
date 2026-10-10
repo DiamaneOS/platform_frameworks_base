@@ -7488,41 +7488,41 @@ public final class Settings {
         /**
          * What the Moments switch does, one of the MOMENTS_ACTION_* values. Unset until the user
          * saves a choice.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_ACTION = "tally_moments_action";
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_MOMENTS = 0;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_SENSORS_OFF = 1;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_SILENT = 2;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_AIRPLANE = 3;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_NOTHING = 4;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_ACTION_LOCKDOWN = 5;
 
         /**
          * Packages Home shows while Moments is on, comma-separated. Empty: Home stays as it is.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.LAUNCHER, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_HOME_APPS = "tally_moments_home_apps";
 
         /**
          * Packages paused while Moments is on, comma-separated.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_PAUSED_APPS = "tally_moments_paused_apps";
 
         /**
          * Whether Moments turns the screen grey (1) or not (0, the default).
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_GREYSCALE = "tally_moments_greyscale";
 
@@ -7530,38 +7530,47 @@ public final class Settings {
          * Earlier choice for action 3 (then "airplane mode and/or Lockdown"): bit flags
          * MOMENTS_OFFLINE_AIRPLANE and MOMENTS_OFFLINE_LOCKDOWN. Read only to migrate it: with
          * Lockdown set and a secure lock screen, action 3 means MOMENTS_ACTION_LOCKDOWN.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_OFFLINE = "tally_moments_offline";
-        /** @hide */
+        @Hide
         public static final int MOMENTS_OFFLINE_AIRPLANE = 1;
-        /** @hide */
+        @Hide
         public static final int MOMENTS_OFFLINE_LOCKDOWN = 2;
 
         /**
          * Whether a short note shows (1, the default) or nothing at all (0) when an app tries a
          * camera or microphone the Moments switch blocks. Either way there is no "Unblock" prompt
          * while the switch holds the block.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_MOMENTS_SENSOR_NOTE = "tally_moments_sensor_note";
 
         /**
          * 1 while Moments' Home filter is on. Written by SystemUI, read by Launcher.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.LAUNCHER, readWrite = KnownSystemPackage.SYSTEM_UI)
         public static final String TALLY_MOMENTS_HOME_ACTIVE = "tally_moments_home_active";
 
         /**
          * Whether the user is told when a device joins the Wi-Fi hotspot (1) or not (0, the
          * default). Written by Settings and read by SystemUI. Apps cannot read it.
-         * @hide
          */
+        @Hide
         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
         public static final String TALLY_HOTSPOT_JOIN_NOTICE = "tally_hotspot_join_notice";
+
+        /**
+         * Whether a tap that wakes the screen is dropped while the proximity sensor is covered, as
+         * in a pocket or bag (1, the default), or wakes it at once (0). Written by Settings and
+         * read by SystemUI. Apps cannot read it.
+         */
+        @Hide
+        @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
+        public static final String TALLY_POCKET_CHECK = "tally_pocket_check";
 
         // ExtSettings END
 
@@ -14602,8 +14611,8 @@ public final class Settings {
         /**
          * Whether pressing power and volume down together takes a screenshot (1, the default) or
          * not (0). The power menu and Quick Settings screenshots stay either way.
-         * @hide
          */
+        @Hide
         @Protected(readWrite = KnownSystemPackage.SETTINGS)
         public static final String POWER_VOLUME_DOWN_SCREENSHOT = "power_volume_down_screenshot";
 
