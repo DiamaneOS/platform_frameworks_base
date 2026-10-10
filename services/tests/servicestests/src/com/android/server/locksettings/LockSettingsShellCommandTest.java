@@ -102,6 +102,7 @@ public final class LockSettingsShellCommandTest {
     private LockSettingsShellCommand mCommand;
 
     private @Mock LockPatternUtils mLockPatternUtils;
+    private @Mock LockSettingsShellCommand.LearningPeriodSetter mLearningPeriodSetter;
     private int mUserId;
     private final Binder mBinder = new Binder();
     private final ShellCallback mShellCallback = new ShellCallback();
@@ -111,11 +112,15 @@ public final class LockSettingsShellCommandTest {
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
-        final Context context = InstrumentationRegistry.getTargetContext();
         mUserId = ActivityManager.getCurrentUser();
-        mCommand = new LockSettingsShellCommand(mLockPatternUtils, context, 0,
-                Process.SHELL_UID);
+        mCommand = newCommand(/* debuggable= */ true);
         when(mLockPatternUtils.hasSecureLockScreen()).thenReturn(true);
+    }
+
+    private LockSettingsShellCommand newCommand(boolean debuggable) {
+        final Context context = InstrumentationRegistry.getTargetContext();
+        return new LockSettingsShellCommand(mLockPatternUtils, context, 0, Process.SHELL_UID,
+                debuggable, mLearningPeriodSetter);
     }
 
     @Test
