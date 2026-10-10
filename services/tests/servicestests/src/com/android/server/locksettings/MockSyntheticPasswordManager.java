@@ -32,6 +32,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Supplier;
+import java.util.ArrayList;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -39,6 +40,18 @@ import javax.crypto.spec.PBEKeySpec;
 public class MockSyntheticPasswordManager extends SyntheticPasswordManager {
 
     private final WeaverConnectionTestable mWeaverConnection;
+
+    /** The number of scrypt() calls made so far, including failed ones. */
+    int mScryptCallCount;
+    /** The parameters of the most recent scrypt() call. */
+    int mLastScryptN;
+    int mLastScryptR;
+    int mLastScryptP;
+    /** The parameters {n, r, p} of every scrypt() call made so far, in order. */
+    final ArrayList<int[]> mScryptCalls = new ArrayList<>();
+    // The number of scrypt() calls that still succeed before scrypt() starts failing, or -1 if it
+    // never fails.
+    private int mScryptSuccessesLeft = -1;
 
     public MockSyntheticPasswordManager(
             Context context,
@@ -88,6 +101,17 @@ public class MockSyntheticPasswordManager extends SyntheticPasswordManager {
 
     @Override
     protected byte[] scrypt(byte[] password, byte[] salt, int n, int r, int p, int outLen) {
+        mScryptCallCount++;
+        mLastScryptN = n;
+        mLastScryptR = r;
+        mLastScryptP = p;
+        mScryptCalls.add(new int[] {n, r, p});
+        if (mScryptSuccessesLeft == 0) {
+            return null;
+        }
+        if (mScryptSuccessesLeft > 0) {
+            mScryptSuccessesLeft--;
+        }
         try {
             char[] passwordChars = new char[password.length];
             for (int i = 0; i < password.length; i++) {
@@ -100,6 +124,19 @@ public class MockSyntheticPasswordManager extends SyntheticPasswordManager {
             e.printStackTrace();
             return null;
         }
+    }
+
+    /**
+     * Makes scrypt() return null, like the real one does when it can't allocate its memory, once
+     * {@code successfulCalls} more calls have succeeded.
+     */
+    public void failScryptAfter(int successfulCalls) {
+        mScryptSuccessesLeft = successfulCalls;
+    }
+
+    /** Makes scrypt() succeed again. */
+    public void clearScryptFailure() {
+        mScryptSuccessesLeft = -1;
     }
 
     /** Enables MockWeaverService. */
