@@ -96,6 +96,8 @@ public class DozeTriggersTest extends SysuiTestCase {
     @Mock
     private ProximityCheck mProximityCheck;
     @Mock
+    private DozeTapProximityCheck mTapProximityCheck;
+    @Mock
     private DozeLog mDozeLog;
     @Mock
     private AuthController mAuthController;
@@ -151,7 +153,8 @@ public class DozeTriggersTest extends SysuiTestCase {
 
         mTriggers = new DozeTriggers(mContext, mHost, config, dozeParameters,
                 asyncSensorManager, wakeLock, mDockManager, mProximitySensor,
-                mProximityCheck, mDozeLog, mBroadcastDispatcher, new FakeSettings(),
+                mProximityCheck, mTapProximityCheck, mDozeLog, mBroadcastDispatcher,
+                new FakeSettings(),
                 mAuthController, mUiEventLogger, mSessionTracker, mKeyguardStateController,
                 mDevicePostureController, mUserTracker, mSelectedUserInteractor);
         mTriggers.setDozeMachine(mMachine);
