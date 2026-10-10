@@ -199,6 +199,29 @@ class SyntheticPasswordManager {
     private static final int PASSWORD_SCRYPT_LOG_R = 3;
     private static final int PASSWORD_SCRYPT_LOG_P = 1;
 
+    /*
+     * Stronger scrypt parameters for a user's primary LSKF: N=2^18, r=8, p=1, i.e. 256 MiB of
+     * memory per guess.  Without Weaver, no hardware-held secret is mixed into the key that
+     * protects the SP, so once the TEE is compromised the scrypt step is the only per-guess cost
+     * of an offline attack.  That makes it worth about a second per unlock.
+     *
+     * Everything else that uses PasswordData keeps the fast parameters above: the biometric second
+     * factor PIN, unified profile passwords (random and high-entropy) and duress credentials.
+     */
+    private static final int PRIMARY_LSKF_SCRYPT_LOG_N = 18;
+    private static final int PRIMARY_LSKF_SCRYPT_LOG_P = 0;
+
+    /*
+     * Upper bound on scryptLogN + scryptLogR + scryptLogP for parameters read back from storage.
+     * scrypt uses 128 * r * N bytes of memory and time proportional to N * r * p, so this caps
+     * both at what the strongest parameters above cost.  Without it, a tampered PasswordData could
+     * make system_server try to use hundreds of gigabytes of memory or compute for hours.
+     *
+     * Never lower this below the cost of any parameters that were ever written, or the protectors
+     * that use them can no longer be unlocked.
+     */
+    private static final int MAX_SCRYPT_LOG_COST = 21;
+
     private static final int PASSWORD_SALT_LENGTH = 16;
     private static final int STRETCHED_LSKF_LENGTH = 32;
     private static final String TAG = "SyntheticPasswordManager";
@@ -244,6 +267,14 @@ class SyntheticPasswordManager {
             result.credentialType = credentialType;
             result.pinLength = pinLength;
             result.salt = SecureRandomUtils.randomBytes(PASSWORD_SALT_LENGTH);
+            return result;
+        }
+
+        /** Like {@link #create}, but with the stronger scrypt parameters for a primary LSKF. */
+        public static PasswordData createForPrimaryLskf(int credentialType, int pinLength) {
+            PasswordData result = create(credentialType, pinLength);
+            result.scryptLogN = PRIMARY_LSKF_SCRYPT_LOG_N;
+            result.scryptLogP = PRIMARY_LSKF_SCRYPT_LOG_P;
             return result;
         }
 
@@ -1017,13 +1048,19 @@ class SyntheticPasswordManager {
         long newProtectorId = generateProtectorId(userId);
         int pinLength = derivePinLength(credential.size(), credential.isPin(), userId);
         // There's no need to store password data about an empty LSKF.
-        PasswordData pwd =
-                credential.isNone() ? null : PasswordData.create(credential.getType(), pinLength);
+        PasswordData pwd = credential.isNone() ? null :
+                newPasswordData(credential, pinLength);
+        // Nothing has been written or enrolled yet, so if the stretching fails (it throws), the
+        // user's existing protector is left untouched.
         byte[] stretchedLskf = stretchLskf(credential, pwd);
         long sid = GateKeeper.INVALID_SECURE_USER_ID;
         final byte[] protectorSecret;
 
         Slogf.i(TAG, "Creating LSKF-based protector %016x for user %d", newProtectorId, userId);
+        if (pwd != null) {
+            Slogf.i(TAG, "Protector %016x uses scrypt logN=%d, logR=%d, logP=%d", newProtectorId,
+                    pwd.scryptLogN, pwd.scryptLogR, pwd.scryptLogP);
+        }
 
         final WeaverConnection weaver;
         if (credential.isNone() && isWeaverDisabledOnUnsecuredUsers()) {
@@ -1315,6 +1352,18 @@ class SyntheticPasswordManager {
         saveProfilePassword(userId, protectorId, encryptedPassword);
     }
 
+    /**
+     * Creates the PasswordData for a new protector of a nonempty LSKF. Only a user's own primary
+     * LSKF (password, PIN or pattern) gets the stronger scrypt parameters. A unified profile
+     * password is already random, so it keeps the fast parameters.
+     */
+    private static PasswordData newPasswordData(LockscreenCredential credential, int pinLength) {
+        if (!credential.isUnifiedProfilePassword()) {
+            return PasswordData.createForPrimaryLskf(credential.getType(), pinLength);
+        }
+        return PasswordData.create(credential.getType(), pinLength);
+    }
+
     private int derivePinLength(int sizeOfCredential, boolean isPinCredential, int userId) {
         if (!isPinCredential
                 || !mStorage.isAutoPinConfirmSettingEnabled(userId)
@@ -1330,7 +1379,10 @@ class SyntheticPasswordManager {
         final PersistentData persistentData = getSpecialUserPersistentData(sourceUserId);
         if (persistentData.type == PersistentData.TYPE_SP_GATEKEEPER) {
             PasswordData pwd = PasswordData.fromBytes(persistentData.payload);
-            byte[] stretchedLskf = stretchLskf(userCredential, pwd);
+            byte[] stretchedLskf = stretchLskfOrNull(userCredential, pwd);
+            if (stretchedLskf == null) {
+                return VerifyCredentialResponse.OTHER_ERROR;
+            }
 
             GateKeeperResponse response;
             try {
@@ -1349,7 +1401,10 @@ class SyntheticPasswordManager {
                 return VerifyCredentialResponse.OTHER_ERROR;
             }
             PasswordData pwd = PasswordData.fromBytes(persistentData.payload);
-            byte[] stretchedLskf = stretchLskf(userCredential, pwd);
+            byte[] stretchedLskf = stretchLskfOrNull(userCredential, pwd);
+            if (stretchedLskf == null) {
+                return VerifyCredentialResponse.OTHER_ERROR;
+            }
             int weaverSlot = persistentData.userId;
 
             WeaverReadResponse weaverResponse =
@@ -1732,7 +1787,12 @@ class SyntheticPasswordManager {
         byte[] gkPassword = null;
         byte[] protectorSecret = null;
         try {
-            stretchedLskf = stretchLskf(credential, pwd);
+            stretchedLskf = stretchLskfOrNull(credential, pwd);
+            if (stretchedLskf == null) {
+                // Nothing was checked against Gatekeeper or Weaver, so no hardware guess was used.
+                result.response = VerifyCredentialResponse.OTHER_ERROR;
+                return result;
+            }
             long sid = GateKeeper.INVALID_SECURE_USER_ID;
             int weaverSlot = loadWeaverSlot(protectorId, userId);
             if (weaverSlot != INVALID_WEAVER_SLOT) {
@@ -2614,6 +2674,12 @@ class SyntheticPasswordManager {
      * However, old protectors always stored {@link PasswordData} and did the stretching, regardless
      * of whether the credential was empty or not.  For this reason, this method also continues to
      * support stretching of empty credentials so that old protectors can still be unlocked.
+     * <p>
+     * Never returns null.  The scrypt parameters come from storage, so they are range-checked
+     * first, and a failed scrypt (e.g. its memory could not be allocated) is an error too.
+     *
+     * @throws IllegalArgumentException if the scrypt parameters are out of range
+     * @throws IllegalStateException if scrypt fails
      */
     @VisibleForTesting
     byte[] stretchLskf(LockscreenCredential credential, @Nullable PasswordData data) {
@@ -2622,8 +2688,32 @@ class SyntheticPasswordManager {
             Preconditions.checkArgument(credential.isNone());
             return Arrays.copyOf(password, STRETCHED_LSKF_LENGTH);
         }
-        return scrypt(password, data.salt, 1 << data.scryptLogN, 1 << data.scryptLogR,
-                1 << data.scryptLogP, STRETCHED_LSKF_LENGTH);
+        if (data.scryptLogN < 1 || data.scryptLogR < 0 || data.scryptLogP < 0
+                || data.scryptLogN + data.scryptLogR + data.scryptLogP > MAX_SCRYPT_LOG_COST) {
+            throw new IllegalArgumentException("Invalid scrypt parameters: logN=" + data.scryptLogN
+                    + ", logR=" + data.scryptLogR + ", logP=" + data.scryptLogP);
+        }
+        final byte[] stretchedLskf = scrypt(password, data.salt, 1 << data.scryptLogN,
+                1 << data.scryptLogR, 1 << data.scryptLogP, STRETCHED_LSKF_LENGTH);
+        if (stretchedLskf == null || stretchedLskf.length != STRETCHED_LSKF_LENGTH) {
+            throw new IllegalStateException("scrypt failed");
+        }
+        return stretchedLskf;
+    }
+
+    /**
+     * Like {@link #stretchLskf}, but returns null on failure instead of throwing.  This is for
+     * verification, where a failure has to become an error response rather than an exception
+     * thrown at the caller, which may be the lock screen or a handler thread.
+     */
+    @Nullable
+    byte[] stretchLskfOrNull(LockscreenCredential credential, @Nullable PasswordData data) {
+        try {
+            return stretchLskf(credential, data);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Slog.e(TAG, "Failed to stretch LSKF", e);
+            return null;
+        }
     }
 
     private byte[] stretchedLskfToGkPassword(byte[] stretchedLskf) {
