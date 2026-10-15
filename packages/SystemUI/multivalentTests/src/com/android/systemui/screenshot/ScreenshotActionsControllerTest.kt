@@ -98,5 +98,7 @@ class ScreenshotActionsControllerTest : SysuiTestCase() {
         override fun onScrollChipInvalidated(remove: Boolean) {}
 
         override fun setCompletedScreenshot(result: ScreenshotSavedResult) {}
+
+        override fun onScreenshotDeleted() {}
     }
 }
