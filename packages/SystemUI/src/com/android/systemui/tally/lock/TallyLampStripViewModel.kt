@@ -19,6 +19,7 @@ package com.android.systemui.tally.lock
 import android.app.AlarmManager
 import android.content.Context
 import android.media.MediaMetadata
+import com.android.systemui.media.remedia.data.model.MediaDataUtils
 import android.provider.Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS
 import android.provider.Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN
 import android.text.format.DateFormat
@@ -175,8 +176,9 @@ constructor(
                         AccessibilityContentDescriptions.WIFI_CONNECTION_STRENGTH[network.level]
                     else -> AccessibilityContentDescriptions.WIFI_NO_CONNECTION
                 }
-            val lamp =
-                if (network is WifiNetworkModel.Active) TallyLampState.ON else TallyLampState.OFF
+            // Lit while the radio is on, as the Quick Settings tile is: the words say whether it
+            // is connected.
+            val lamp = if (enabled) TallyLampState.ON else TallyLampState.OFF
             TallyStripItem(TallyStripItem.Kind.WIFI, lamp, listOf(TallyWords(words)))
         }
 
@@ -334,18 +336,25 @@ constructor(
                 bluetoothController.isBluetoothConnected &&
                 (bluetoothController.isBluetoothAudioActive ||
                     !bluetoothController.isBluetoothAudioProfileOnly)
-        return if (connected) {
-            TallyStripItem(
-                TallyStripItem.Kind.BLUETOOTH,
-                TallyLampState.LIVE,
-                listOf(TallyWords(R.string.accessibility_bluetooth_connected)),
-            )
-        } else {
-            TallyStripItem(
-                TallyStripItem.Kind.BLUETOOTH,
-                TallyLampState.OFF,
-                listOf(TallyWords(R.string.accessibility_quick_settings_bluetooth)),
-            )
+        return when {
+            connected ->
+                TallyStripItem(
+                    TallyStripItem.Kind.BLUETOOTH,
+                    TallyLampState.LIVE,
+                    listOf(TallyWords(R.string.accessibility_bluetooth_connected)),
+                )
+            bluetoothController.isBluetoothEnabled ->
+                TallyStripItem(
+                    TallyStripItem.Kind.BLUETOOTH,
+                    TallyLampState.ON,
+                    listOf(TallyWords(R.string.accessibility_quick_settings_bluetooth_on)),
+                )
+            else ->
+                TallyStripItem(
+                    TallyStripItem.Kind.BLUETOOTH,
+                    TallyLampState.OFF,
+                    listOf(TallyWords(R.string.accessibility_quick_settings_bluetooth)),
+                )
         }
     }
 
@@ -433,7 +442,7 @@ constructor(
             hasMediaIcon: Boolean,
             noTitle: CharSequence,
         ): String? {
-            if (metadata == null || !NotificationMediaManager.isPlayingState(state)) return null
+            if (metadata == null || !MediaDataUtils.isPlayingState(state)) return null
             val title =
                 metadata.getText(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotEmpty() }
                     ?: noTitle
