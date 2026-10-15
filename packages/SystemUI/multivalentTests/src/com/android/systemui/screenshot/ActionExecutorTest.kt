@@ -148,6 +148,7 @@ class ActionExecutorTest : SysuiTestCase() {
             clipboardManagerService,
             testScope,
             dagger.Lazy { screenshotSnackbarDialogs },
+            mainDispatcher,
             window,
             viewProxy,
             onDismiss,
