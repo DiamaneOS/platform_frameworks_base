@@ -31,6 +31,7 @@ import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiIntera
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
 import com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiIcon
 import com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiTileIconModel
+import com.android.systemui.tally.TallyShell
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -86,6 +87,9 @@ constructor(
                     icon = WifiTileIconModel(WifiIcons.WIFI_FULL_ICONS[4]),
                     secondaryLabel = null,
                     isRestricted = isRestricted,
+                    // Tally: until the radio reports on, the tile shows the request, as the
+                    // Bluetooth tile does while Bluetooth turns on, not a lit lamp.
+                    isTransient = TallyShell.isEnabled && !isEnabled,
                 )
             }
 
