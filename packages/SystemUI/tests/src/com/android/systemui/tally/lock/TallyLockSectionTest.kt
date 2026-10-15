@@ -16,14 +16,13 @@
 
 package com.android.systemui.tally.lock
 
-import android.view.LayoutInflater
 import android.view.View
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.keyguard.smartspace.LockscreenSmartspaceGeneralPlugin
+import com.android.systemui.keyguard.smartspace.LockscreenSmartspaceMediaPlugin
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.plugins.BcSmartspaceDataPlugin
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockConfig
@@ -69,7 +68,7 @@ class TallyLockSectionTest : SysuiTestCase() {
 
     @Test
     fun smartspace_toldApartByItsPlugin() {
-        val builtIn = LockscreenSmartspaceGeneralPlugin(LayoutInflater.from(context))
+        val builtIn = LockscreenSmartspaceMediaPlugin()
 
         assertThat(Smartspace.of(false, Optional.empty())).isEqualTo(Smartspace.NONE)
         assertThat(Smartspace.of(true, Optional.of(builtIn))).isEqualTo(Smartspace.BUILT_IN)
@@ -175,12 +174,19 @@ class TallyLockSectionTest : SysuiTestCase() {
 
     @Test
     fun builtInSmartspace_noClockYet_appliesWithoutFailing() {
+        val dateView = View(context).apply { id = sharedR.id.date_smartspace_view }
+        val dateViewLarge = View(context).apply { id = sharedR.id.date_smartspace_view_large }
+        root.addView(dateView)
+        root.addView(dateViewLarge)
         val section = section(builtInPlugin())
         section.addViews(root)
 
         val constraints = constraints(section)
 
         assertThat(constraints.getVisibility(sharedR.id.bc_smartspace_view)).isEqualTo(View.GONE)
+        assertThat(constraints.getVisibility(sharedR.id.date_smartspace_view)).isEqualTo(View.GONE)
+        assertThat(constraints.getVisibility(sharedR.id.date_smartspace_view_large))
+            .isEqualTo(View.GONE)
     }
 
     @Test
@@ -234,7 +240,7 @@ class TallyLockSectionTest : SysuiTestCase() {
             mock(),
         )
 
-    private fun builtInPlugin() = LockscreenSmartspaceGeneralPlugin(LayoutInflater.from(context))
+    private fun builtInPlugin() = LockscreenSmartspaceMediaPlugin()
 
     private fun clock(id: String): ClockController = mock {
         on { config } doReturn ClockConfig(id, id, id)

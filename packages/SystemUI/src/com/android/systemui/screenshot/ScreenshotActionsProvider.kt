@@ -20,6 +20,7 @@ import android.app.assist.AssistContent
 import android.net.Uri
 import android.util.Log
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.log.DebugLogger.debugLog
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screenshot.ScreenshotActionsController.Companion.BUTTON_UNINITIALIZED
@@ -49,6 +50,12 @@ interface ScreenshotActionsProvider {
      * known or didn't return data.
      */
     fun onAssistContent(assistContent: AssistContent?) {}
+
+    /**
+     * Tally: the saved screenshot was deleted while its preview showed. Actions tapped from now on,
+     * or still waiting for the file, must not run.
+     */
+    fun onScreenshotDeleted() {}
 
     interface Factory {
         fun create(
@@ -80,6 +87,7 @@ constructor(
 
     val scrollAppearance =
         actions.resolveIds(R.drawable.ic_screenshot_scroll, null, R.string.screenshot_scroll_label)
+    private var isDeleted = false
 
     init {
         actionsCallback.providePreviewAction(actions.previewAction())
@@ -96,6 +104,20 @@ constructor(
             // The edit button is intentionally hidden on large-screen devices since the screenshot
             // thumbnail serves the same action.
             actionsCallback.provideActionButton(actions.editButton())
+
+            // Tally: delete the screenshot just taken and close the preview.
+            actionsCallback.provideActionButton(
+                ActionButton(
+                    actions.resolveIds(
+                        R.drawable.ic_screenshot_delete,
+                        R.string.delete,
+                        R.string.tally_screenshot_delete_description,
+                    )
+                ) {
+                    debugLog(LogConfig.DEBUG_ACTIONS) { "Delete tapped" }
+                    defer { result -> actionExecutor.deleteScreenshot(result.uri) }
+                }
+            )
         }
     }
 
@@ -131,7 +153,16 @@ constructor(
         actions.webUri = assistContent?.webUri
     }
 
+    override fun onScreenshotDeleted() {
+        isDeleted = true
+        pendingAction = null
+    }
+
     private fun defer(onResult: suspend (ScreenshotSavedResult) -> Unit) {
+        if (isDeleted) {
+            debugLog(LogConfig.DEBUG_ACTIONS) { "Screenshot was deleted, ignoring action" }
+            return
+        }
         result?.let { applicationScope.launch { onResult.invoke(it) } }
             ?: run { pendingAction = onResult }
     }
