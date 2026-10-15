@@ -88,6 +88,7 @@ internal constructor(
     @Main private val mainExecutor: Executor,
     private val actionIntentCreator: ActionIntentCreator,
     private val screenshotListenerManager: ScreenshotListenerManager,
+    private val deletionWatcher: ScreenshotDeletionWatcher,
     @Assisted private val display: Display,
 ) : InteractiveScreenshotHandler {
     private val context: WindowContext
@@ -203,6 +204,8 @@ internal constructor(
         currentBitmap.prepareToDraw()
 
         prepareViewForNewScreenshot(screenshot, oldScreenshotData)
+        // Tally: the preview now shows the new screenshot, not the one watched so far.
+        deletionWatcher.stop()
         val requestId = actionsController.setCurrentScreenshot(screenshot)
         saveScreenshotInBackground(screenshot, requestId, finisher) { result ->
             if (result.uri != null) {
@@ -210,6 +213,9 @@ internal constructor(
                     ScreenshotSavedResult(result.uri, screenshot.userHandle, result.timestamp)
                 actionsController.setCompletedScreenshot(requestId, savedScreenshot)
                 notifyScreenshotListener(result.uri, screenshot)
+                if (actionsController.isCurrentScreenshot(requestId)) {
+                    deletionWatcher.watch(result.uri) { onScreenshotDeleted(requestId) }
+                }
             }
         }
 
@@ -302,8 +308,22 @@ internal constructor(
         return actionExecutor.isPendingSharedTransition
     }
 
+    /**
+     * Tally: the screenshot the preview shows was deleted, by the preview's Delete or by another
+     * app. Its actions would act on a missing file, so stop them and close the preview.
+     */
+    private fun onScreenshotDeleted(requestId: UUID) {
+        if (!actionsController.isCurrentScreenshot(requestId)) {
+            return
+        }
+        Log.d(TAG, "Screenshot deleted, dismissing its preview")
+        actionsController.onScreenshotDeleted(requestId)
+        viewProxy.requestDismissal(ScreenshotEvent.SCREENSHOT_DISMISSED_OTHER)
+    }
+
     // Any cleanup needed when the service is being destroyed.
     override fun onDestroy() {
+        deletionWatcher.stop()
         removeWindow()
         screenshotSoundController.releaseScreenshotSoundAsync()
         releaseContext()
@@ -511,6 +531,8 @@ internal constructor(
     /** Reset screenshot view and then call onCompleteRunnable */
     private fun finishDismiss() {
         Log.d(TAG, "finishDismiss")
+        deletionWatcher.stop()
+        actionExecutor.onPreviewDismissed()
         actionsController.endScreenshotSession()
         scrollCaptureExecutor.close()
         currentRequestCallbacks.forEach { it.onFinish() }
