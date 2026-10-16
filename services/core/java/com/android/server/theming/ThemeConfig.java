@@ -68,7 +68,8 @@ public record ThemeConfig(
                         .getStringArray(R.array.theming_defaults),
                 /* hardcodedFallback */ ThemeSettings.builder()
                         .tonalSpot()
-                        .buildPreset(Color.valueOf(0xFF1B6EF3)),
+                        // Sodium, the DiamaneOS seed. Stock uses Google blue (0xFF1B6EF3).
+                        .buildPreset(Color.valueOf(0xFFFBA700)),
                 /* systemWideStyles */ java.util.Set.of(
                         ThemeStyle.EXPRESSIVE, ThemeStyle.SPRITZ, ThemeStyle.TONAL_SPOT,
                         ThemeStyle.FRUIT_SALAD, ThemeStyle.RAINBOW, ThemeStyle.VIBRANT,
