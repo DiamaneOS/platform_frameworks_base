@@ -379,7 +379,7 @@ public class ThemeSettingsManagerTests {
         // palette but keeps the source as HOME_WALLPAPER.
         assertThat(defaultSettings.isWallpaperSeed()).isTrue();
         assertThat(defaultSettings.themeStyle()).isEqualTo(ThemeStyle.EXPRESSIVE);
-        assertThat(defaultSettings.seedColors().getFirst()).isEqualTo(Color.valueOf(0xFF1b6ef3));
+        assertThat(defaultSettings.seedColors().getFirst()).isEqualTo(Color.valueOf(0xFFFBA700));
     }
 
     @Test
