@@ -421,6 +421,7 @@ android_library {
         "androidx.slice_slice-core",
         "androidx.slice_slice-view",
         "dynamiccolors",
+        "tallytokens",
     ],
     manifest: "AndroidManifest-res.xml",
     flags_packages: [
@@ -430,6 +431,7 @@ android_library {
         "camera_platform_flags",
         "com.android.media.flags.projection-aconfig",
         "com_android_systemui_flags",
+        "de_diamaneos_systemui_flags",
         "uilatencystats_flags",
     ],
 }
@@ -656,6 +658,7 @@ android_library {
         "com_android_launcher3_flags_lib",
         "com_android_server_accessibility_flags_lib",
         "com_android_systemui_flags_lib",
+        "de_diamaneos_systemui_flags_lib",
         "com_android_wm_shell_flags_lib",
         "dagger2",
         "device_state_flags_lib",
