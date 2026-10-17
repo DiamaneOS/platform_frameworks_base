@@ -350,6 +350,8 @@ public final class BatteryService extends SystemService {
     private ActivityManagerInternal mActivityManagerInternal;
 
     private HealthServiceWrapper mHealthServiceWrapper;
+    @GuardedBy("mLock")
+    private BatteryChargeLimitController mChargeLimitController;
     BatteryPropertiesRegistrar mBatteryPropertiesRegistrar;
     private final RemoteCallbackList<IBatteryStateListener> mBatteryStateListeners;
     private int mLastNotifiedBatteryLevel = -1;
@@ -587,6 +589,11 @@ public final class BatteryService extends SystemService {
                         Settings.Global.LOW_POWER_MODE_TRIGGER_LEVEL),
                         false, obs, UserHandle.USER_ALL);
                 updateBatteryWarningLevelLocked();
+            }
+            var chargeLimit = BatteryChargeLimitController.maybeStart(mContext,
+                    mHealthServiceWrapper);
+            synchronized (mLock) {
+                mChargeLimitController = chargeLimit;
             }
         }
     }
@@ -894,6 +901,9 @@ public final class BatteryService extends SystemService {
                 mConditionVariable.open();
             } else {
                 copyV1Battery(mLastHealthInfo, info);
+            }
+            if (mChargeLimitController != null) {
+                mChargeLimitController.onHealthInfo(info.chargingPolicy);
             }
         }
         traceEnd();
