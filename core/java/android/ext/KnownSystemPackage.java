@@ -15,6 +15,7 @@ public interface KnownSystemPackage {
     int SETUP_WIZARD = 3;
     @Hide
     int NFC = 4;
+    int LAUNCHER = 5;
 
     @Hide
     @IntDef(value = {
@@ -23,6 +24,7 @@ public interface KnownSystemPackage {
             SYSTEM_UI,
             SETUP_WIZARD,
             NFC,
+            LAUNCHER,
     })
     @Retention(RetentionPolicy.SOURCE)
     @interface Enum {}
