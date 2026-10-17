@@ -72,6 +72,7 @@ import android.hardware.input.IKeyGestureEventListener;
 import android.hardware.input.IKeyGestureHandler;
 import android.hardware.input.IKeyboardBacklightListener;
 import android.hardware.input.IStickyModifierStateListener;
+import android.hardware.input.IMomentsSwitchListener;
 import android.hardware.input.ITabletModeChangedListener;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualGamepad;
@@ -416,6 +417,8 @@ public class InputManagerService extends IInputManager.Stub
 
     // Manages loading PointerIcons
     private final PointerIconCache mPointerIconCache;
+    private final MomentsSwitchController mMomentsSwitchController;
+    private final MomentsKernelFloor mMomentsKernelFloor;
 
     // Manages storage and retrieval of input data.
     private final InputDataStore mInputDataStore;
@@ -603,6 +606,12 @@ public class InputManagerService extends IInputManager.Stub
                 mInputDeviceRemapper, mInputDataStore, mNative, mKeyGestureController);
         mKeyboardGlyphManager = new KeyboardGlyphManager(mContext, injector.getLooper());
         mPointerIconCache = new PointerIconCache(mContext, mNative);
+        mMomentsSwitchController = new MomentsSwitchController(mContext, mNative,
+                injector.getLooper(), this::getInputDevices);
+        mMomentsKernelFloor = new MomentsKernelFloor(mContext, new Handler(injector.getLooper()));
+        if (mMomentsSwitchController.isEnabled() && mMomentsKernelFloor.isEnabled()) {
+            mMomentsSwitchController.setInternalListener(mMomentsKernelFloor::onSwitchChanged);
+        }
 
         mUseDevInputEventForAudioJack =
                 mContext.getResources().getBoolean(R.bool.config_useDevInputEventForAudioJack);
@@ -738,6 +747,11 @@ public class InputManagerService extends IInputManager.Stub
         if (supportPoemInputCustomization()) {
             mPeripheralCustomizationController.systemRunning();
         }
+        if (mMomentsSwitchController.isEnabled()) {
+            // First, so the kernel floor knows what the kernel enforces before the first state.
+            mMomentsKernelFloor.systemRunning();
+        }
+        mMomentsSwitchController.systemRunning();
 
         if (AttentionManagerService.isInteractionProviderServiceEnabled(mContext)) {
             mNative.setInteractionProviderService(
@@ -1386,6 +1400,26 @@ public class InputManagerService extends IInputManager.Stub
     @Override // Binder call
     public int isMicMuted() {
         return getSwitchState(-1, InputDevice.SOURCE_ANY, SW_MUTE_DEVICE);
+    }
+
+    @Override // Binder call
+    public int getMomentsSwitchState() {
+        return mMomentsSwitchController.getState();
+    }
+
+    @Override // Binder call
+    public void registerMomentsSwitchListener(@NonNull IMomentsSwitchListener listener) {
+        mMomentsSwitchController.registerListener(listener);
+    }
+
+    @Override // Binder call
+    public void unregisterMomentsSwitchListener(@NonNull IMomentsSwitchListener listener) {
+        mMomentsSwitchController.unregisterListener(listener);
+    }
+
+    @Override // Binder call
+    public boolean blockSensorForMomentsSwitch(int userId, int sensor) {
+        return mMomentsSwitchController.blockSensor(userId, sensor);
     }
 
     @Override // Binder call
@@ -2501,6 +2535,8 @@ public class InputManagerService extends IInputManager.Stub
         mKeyGestureController.dump(ipw);
         mVirtualInputDeviceController.dump(ipw);
         mInputDeviceRemapper.dump(ipw);
+        mMomentsSwitchController.dump(ipw);
+        mMomentsKernelFloor.dump(ipw);
     }
 
     private void dumpAssociations(IndentingPrintWriter pw) {
@@ -2653,6 +2689,7 @@ public class InputManagerService extends IInputManager.Stub
 
             mInputDevices = inputDevices;
         }
+        mMomentsSwitchController.onInputDevicesChanged();
     }
 
     // Native callback.
@@ -2714,6 +2751,8 @@ public class InputManagerService extends IInputManager.Stub
             mHandler.obtainMessage(MSG_DELIVER_TABLET_MODE_CHANGED,
                     args).sendToTarget();
         }
+
+        mMomentsSwitchController.notifySwitch(whenNanos, switchMask);
 
         if ((switchMask & SW_MUTE_DEVICE_BIT) != 0) {
             final boolean micMute = ((switchValues & SW_MUTE_DEVICE_BIT) != 0);
