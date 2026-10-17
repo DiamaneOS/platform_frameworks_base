@@ -50,6 +50,7 @@ public final class KnownSystemPackages {
             case KnownSystemPackage.SYSTEM_UI -> systemUi;
             case KnownSystemPackage.SETUP_WIZARD -> setupWizard;
             case KnownSystemPackage.NFC -> "com.android.nfc";
+            case KnownSystemPackage.LAUNCHER -> launcher;
             default -> throw new IllegalArgumentException();
         };
     }
