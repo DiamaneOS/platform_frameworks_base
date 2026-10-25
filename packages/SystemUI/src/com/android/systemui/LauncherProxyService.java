@@ -65,6 +65,7 @@ import android.os.IBinder;
 import android.os.IRemoteCallback;
 import android.os.Looper;
 import android.os.PatternMatcher;
+import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
@@ -542,6 +543,17 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                     mTallyRecentsStop.get().stopApp(packageName, userId, callingUid));
         }
 
+        @Override
+        public void goToSleep() {
+            if (!TallyShell.isEnabled()) {
+                return;
+            }
+            verifyCallerAndClearCallingIdentityPostMain("goToSleep", () ->
+                    mContext.getSystemService(PowerManager.class).goToSleep(
+                            SystemClock.uptimeMillis(),
+                            PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON, 0 /* flags */));
+        }
+
         private boolean verifyCaller(String reason) {
             final int callerId = Binder.getCallingUserHandle().getIdentifier();
             if (callerId != mCurrentBoundedUserId || mLauncherProxy == null) {
@@ -794,7 +806,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             DesktopState desktopState,
             HeadlessSystemUserMode headlessSystemUserMode,
             ShadeModeInteractor shadeModeInteractor,
-            KeyguardInteractor keyguardInteractor
+            KeyguardInteractor keyguardInteractor,
             Lazy<TallyRecentsStop> tallyRecentsStop
     ) {
         mHeadlessSystemUserMode = headlessSystemUserMode;
