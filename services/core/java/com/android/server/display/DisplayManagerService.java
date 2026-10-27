@@ -4978,7 +4978,12 @@ public final class DisplayManagerService extends SystemService {
                 mSensorManager, mDisplayBlanker, display, mBrightnessTracker, brightnessSetting,
                 () -> handleBrightnessChange(display), hbmMetadata, mBootCompleted,
                 mPluginManager);
-        mDisplayPowerControllers.append(display.getDisplayIdLocked(), displayPowerController);
+        final int displayId = display.getDisplayIdLocked();
+        displayPowerController.setBrightnessRampListener(
+                ramping -> mDisplayModeDirector.setBrightnessRampActive(displayId, ramping));
+        displayPowerController.setScreenOnListener(
+                on -> mDisplayModeDirector.setScreenOn(displayId, on));
+        mDisplayPowerControllers.append(displayId, displayPowerController);
         return displayPowerController;
     }
 
