@@ -122,6 +122,13 @@ public class DisplayModeDirector {
     private static final String TAG = "DisplayModeDirector";
     private boolean mLoggingEnabled;
 
+    // Lowest render rate while a brightness ramp animates and its peak vote is dropped. It also
+    // lifts the physical rate.
+    @VisibleForTesting
+    static final float BRIGHTNESS_RAMP_MIN_REFRESH_RATE = 60f;
+    private static final Vote BRIGHTNESS_RAMP_VOTE = Vote.forRenderFrameRates(
+            BRIGHTNESS_RAMP_MIN_REFRESH_RATE, Float.POSITIVE_INFINITY);
+
     private static final int MSG_DESIRED_DISPLAY_MODE_SPECS_CHANGED = 1;
     private static final int MSG_LOW_BRIGHTNESS_THRESHOLDS_CHANGED = 2;
     private static final int MSG_DEFAULT_PEAK_REFRESH_RATE_CHANGED = 3;
@@ -188,6 +195,15 @@ public class DisplayModeDirector {
 
     private final DisplayDeviceConfigProvider mDisplayDeviceConfigProvider;
 
+    // Lowest render rate while an internal display is on, from config_screenOnMinRefreshRate.
+    // Null when the device sets none.
+    @Nullable
+    private final Vote mScreenOnMinRefreshRateVote;
+
+    // Internal displays that are on, as reported by their DisplayPowerController.
+    @GuardedBy("mLock")
+    private final SparseBooleanArray mScreenOnByDisplay = new SparseBooleanArray();
+
     public DisplayModeDirector(@NonNull Context context, @NonNull Handler handler,
                                @NonNull DisplayDeviceConfigProvider displayDeviceConfigProvider,
                                ModeRequestManager modeRequestManager) {
@@ -227,6 +243,11 @@ public class DisplayModeDirector {
         mSystemRequestObserver = mInjector.getSystemRequestObserver(mVotesStorage);
         mAlwaysRespectAppRequest = false;
         mSupportsFrameRateOverride = injector.supportsFrameRateOverride();
+        final int screenOnMinRefreshRate =
+                context.getResources().getInteger(R.integer.config_screenOnMinRefreshRate);
+        mScreenOnMinRefreshRateVote = screenOnMinRefreshRate > 0
+                ? Vote.forRenderFrameRates(screenOnMinRefreshRate, Float.POSITIVE_INFINITY)
+                : null;
     }
 
     /**
@@ -575,6 +596,49 @@ public class DisplayModeDirector {
     }
 
     /**
+     * Holds the display at its peak refresh rate while its brightness ramps, or at
+     * {@link #BRIGHTNESS_RAMP_MIN_REFRESH_RATE} or more when a higher vote rules out the peak. The
+     * ramp steps once per frame, so an idle display at a low rate shows visible steps.
+     */
+    public void setBrightnessRampActive(int displayId, boolean active) {
+        Vote peakVote = null;
+        if (active) {
+            synchronized (mLock) {
+                final float peak = mSupportedModesByDisplay.contains(displayId)
+                        ? getMaxRefreshRateLocked(displayId) : 0f;
+                if (peak > BRIGHTNESS_RAMP_MIN_REFRESH_RATE) {
+                    peakVote = Vote.forRenderFrameRates(peak, Float.POSITIVE_INFINITY);
+                }
+            }
+        }
+        mVotesStorage.updateVote(displayId, Vote.PRIORITY_BRIGHTNESS_RAMP_PEAK, peakVote);
+        mVotesStorage.updateVote(displayId, Vote.PRIORITY_BRIGHTNESS_RAMP,
+                active ? BRIGHTNESS_RAMP_VOTE : null);
+    }
+
+    /**
+     * Holds the screen-on minimum refresh rate on the display while it is on, outside battery
+     * saver. DisplayPowerController reports only internal displays, and doze as not on.
+     */
+    public void setScreenOn(int displayId, boolean on) {
+        synchronized (mLock) {
+            if (on) {
+                mScreenOnByDisplay.put(displayId, true);
+            } else {
+                mScreenOnByDisplay.delete(displayId);
+            }
+            updateScreenOnVoteLocked(displayId);
+        }
+    }
+
+    @GuardedBy("mLock")
+    private void updateScreenOnVoteLocked(int displayId) {
+        final boolean hold = mScreenOnByDisplay.get(displayId) && !mSettingsObserver.mIsLowPower;
+        mVotesStorage.updateVote(displayId, Vote.PRIORITY_SCREEN_ON_MIN_RENDER_FRAME_RATE,
+                hold ? mScreenOnMinRefreshRateVote : null);
+    }
+
+    /**
      * Called when the user switches.
      */
     public void onSwitchUser() {
@@ -613,6 +677,8 @@ public class DisplayModeDirector {
             }
             pw.println("  mModeSwitchingType: " + switchingTypeToString(mModeSwitchingType));
             pw.println("  mAlwaysRespectAppRequest: " + mAlwaysRespectAppRequest);
+            pw.println("  mScreenOnMinRefreshRateVote: " + mScreenOnMinRefreshRateVote);
+            pw.println("  mScreenOnByDisplay: " + mScreenOnByDisplay);
             mSettingsObserver.dumpLocked(pw);
             mAppRequestObserver.dumpLocked(pw);
             mBrightnessObserver.dumpLocked(pw);
@@ -1170,6 +1236,9 @@ public class DisplayModeDirector {
             mVotesStorage.updateGlobalVote(Vote.PRIORITY_LOW_POWER_MODE_RENDER_RATE, vote);
             mBrightnessObserver.onLowPowerModeEnabledLocked(mIsLowPower);
             updateLowPowerModeAllowedModesLocked();
+            for (int i = 0; i < mScreenOnByDisplay.size(); i++) {
+                updateScreenOnVoteLocked(mScreenOnByDisplay.keyAt(i));
+            }
         }
 
         @GuardedBy("mLock")
