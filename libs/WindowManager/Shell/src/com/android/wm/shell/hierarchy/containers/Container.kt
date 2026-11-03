@@ -57,6 +57,10 @@ open class Container(
             return field
         }
 
+    /** Whether this container retains this Java wrapper, including before a leash is assigned. */
+    fun ownsLeash(candidate: SurfaceControl): Boolean =
+        leash !== NULL_SURFACE && leash === candidate
+
     // Properties which affect the SurfaceControl (leash) for this container
     val surface: SurfaceProperties = SurfaceProperties(this)
 
