@@ -19,7 +19,6 @@ package com.android.wm.shell.bubbles
 import android.app.ActivityManager
 import android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
 import android.view.SurfaceControl
-import android.window.TaskAppearedInfo
 import android.window.TaskCreationParams
 import android.window.TaskPropertiesRequest.REQUEST_NONE
 import android.window.WindowContainerToken
@@ -125,7 +124,7 @@ class BubbleRootTaskTest : ShellTestCase() {
                 token = visibilityBarrierToken
             }
         taskOrganizer.stub {
-            on { createTask(any(), any()) } doReturn TaskAppearedInfo(visibilityBarrierTask, mock())
+            on { createTask(any(), any()) } doReturn visibilityBarrierTask
         }
         bubbleRootTask.prepareRootTaskForTest(
             bubbleRootTaskId = 123,
@@ -156,7 +155,7 @@ class BubbleRootTaskTest : ShellTestCase() {
             }
         taskOrganizer.stub {
             on { createTask(any(), any()) } doReturn
-                TaskAppearedInfo(visibilityBarrierTaskInfo, mock())
+                visibilityBarrierTaskInfo
         }
         bubbleRootTask.prepareRootTaskForTest(
             bubbleRootTaskId = 123,
