@@ -742,8 +742,11 @@ class HierarchyUpdater(
     /** Hooks into ShellTaskOrganizer to listen for changes to root tasks. */
     private inner class ContainerHierarchyRootTaskHook :
         ShellTaskOrganizer.ContainerHierarchyRootTaskListener {
-        override fun onRootTaskCreated(appearedInfo: TaskAppearedInfo, name: String) {
+        override fun onRootTaskCreated(appearedInfo: TaskAppearedInfo, name: String): Boolean {
+            // handleCreateRootTask copies appearedInfo.leash into a new SurfaceControl,
+            // so the hierarchy never retains the incoming wrapper.
             handleCreateRootTask(appearedInfo, name)
+            return false
         }
 
         override fun onRootTaskRemoved(token: WindowContainerToken) {
