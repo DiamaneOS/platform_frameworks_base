@@ -214,6 +214,14 @@ sealed class ExternalState(
     var isSystemReady: Boolean = isSystemReady
         protected set
 
+    /**
+     * Packages whose Network permission is fixed off, from the device configuration
+     * (config_networkPermissionFixedOffPackages). Not a constructor parameter, so the upstream
+     * parameter lists stay as they are.
+     */
+    var networkPermissionFixedOffPackages: Set<String> = emptySet()
+        protected set
+
     override fun toMutable(): MutableExternalState = MutableExternalState(this)
 }
 
@@ -273,7 +281,9 @@ private constructor(
         externalState.permissionAllowlist,
         externalState.implicitToSourcePermissions,
         externalState.isSystemReady,
-    )
+    ) {
+        networkPermissionFixedOffPackages = externalState.networkPermissionFixedOffPackages
+    }
 
     fun mutateUserIds(): MutableIntSet = userIdsReference.mutate()
 
@@ -326,6 +336,11 @@ private constructor(
     @JvmName("setSystemReadyPublic")
     fun setSystemReady(isSystemReady: Boolean) {
         this.isSystemReady = isSystemReady
+    }
+
+    @JvmName("setNetworkPermissionFixedOffPackagesPublic")
+    fun setNetworkPermissionFixedOffPackages(networkPermissionFixedOffPackages: Set<String>) {
+        this.networkPermissionFixedOffPackages = networkPermissionFixedOffPackages
     }
 }
 
