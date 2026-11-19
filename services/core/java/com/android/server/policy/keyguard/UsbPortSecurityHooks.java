@@ -91,10 +91,9 @@ public class UsbPortSecurityHooks {
         }
 
         switch (initialMode) {
-            // DiamaneOS: on Pixels first-stage init starts user builds with the port off, so
-            // GrapheneOS sets no state for Off at boot. The FP6's boot cut (vendor init, user
-            // builds only) needs the charger firmware to be up and can miss the charger input, so
-            // Off is applied at boot as well.
+            // DiamaneOS: GrapheneOS sets no state for Off at boot and relies on first-stage init
+            // to start user builds with the port off. A device whose early boot cut can miss the
+            // port needs Off applied again, so Off is applied at boot on every device.
             case UsbPortSecurity.MODE_ALL_PORTS_DISABLED:
                 Slog.d(TAG, "USB-C port Off at boot");
                 setSecurityStateForAllPortsInner(ctx, PortSecurityState.PORTS_DISABLED);
