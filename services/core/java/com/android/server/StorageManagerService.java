@@ -120,6 +120,7 @@ import android.os.storage.OnObbStateChangeListener;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageManager.StorageFlags;
 import android.os.storage.StorageVolume;
+import android.os.storage.VolumeActions;
 import android.os.storage.VolumeInfo;
 import android.os.storage.VolumeRecord;
 import android.provider.DeviceConfig;
@@ -164,6 +165,7 @@ import com.android.server.pm.Installer;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.storage.AppFuseBridge;
 import com.android.server.storage.ImmutableVolumeInfo;
+import com.android.server.storage.ObbRecords;
 import com.android.server.storage.StorageSessionController;
 import com.android.server.storage.StorageSessionController.ExternalStorageServiceException;
 import com.android.server.storage.WatchedVolumeInfo;
@@ -636,8 +638,12 @@ class StorageManagerService extends IStorageManager.Stub
      */
     final private Map<IBinder, List<ObbState>> mObbMounts = new HashMap<IBinder, List<ObbState>>();
 
-    /** Map from raw paths to {@link ObbState}. */
-    final private Map<String, ObbState> mObbPathToStateMap = new HashMap<String, ObbState>();
+    /** DiamaneOS: the mounted images by owner and canonical path, and by volume ID (ObbRecords). */
+    private final ObbRecords<ObbState> mObbRecords = new ObbRecords<>();
+    // DiamaneOS: failed native cleanup retains its ID and user until terminal confirmation.
+    private volatile com.android.server.storage.ObbCleanup.Connection mObbVold;
+    private final com.android.server.storage.ObbCleanup.Pending<ObbState> mPendingObbCleanup =
+            new com.android.server.storage.ObbCleanup.Pending<>();
 
     // Not guarded by a lock.
     private final StorageManagerInternalImpl mStorageManagerInternal
@@ -661,11 +667,12 @@ class StorageManagerService extends IStorageManager.Stub
         return UserHandle.getAppId(uid);
     }
 
-    class ObbState implements IBinder.DeathRecipient {
+    class ObbState implements IBinder.DeathRecipient, ObbRecords.Record {
         public ObbState(String rawPath, String canonicalPath, int callingUid,
                 IObbActionListener token, int nonce, String volId) {
             this.rawPath = rawPath;
             this.canonicalPath = canonicalPath;
+            this.ownerUid = callingUid;  // DiamaneOS: records and checks go by the full uid
             this.ownerGid = UserHandle.getSharedAppGid(callingUid);
             // DiamaneOS: the shared app gid is the same in every user. vold needs the caller's user as well.
             this.userId = UserHandle.getUserId(callingUid);
@@ -677,6 +684,7 @@ class StorageManagerService extends IStorageManager.Stub
         final String rawPath;
         final String canonicalPath;
 
+        final int ownerUid;
         final int ownerGid;
         final int userId;
 
@@ -687,9 +695,25 @@ class StorageManagerService extends IStorageManager.Stub
         final int nonce;
 
         String volId;
+        com.android.server.storage.ObbCleanup.Connection connection;
 
         public IBinder getBinder() {
             return token.asBinder();
+        }
+
+        @Override
+        public int ownerUid() {
+            return ownerUid;
+        }
+
+        @Override
+        public String canonicalPath() {
+            return canonicalPath;
+        }
+
+        @Override
+        public String volId() {
+            return volId;
         }
 
         @Override
@@ -711,6 +735,7 @@ class StorageManagerService extends IStorageManager.Stub
             StringBuilder sb = new StringBuilder("ObbState{");
             sb.append("rawPath=").append(rawPath);
             sb.append(",canonicalPath=").append(canonicalPath);
+            sb.append(",ownerUid=").append(ownerUid);  // DiamaneOS
             sb.append(",ownerGid=").append(ownerGid);
             sb.append(",token=").append(token);
             sb.append(",binder=").append(getBinder());
@@ -726,6 +751,7 @@ class StorageManagerService extends IStorageManager.Stub
     // OBB action handler messages
     private static final int OBB_RUN_ACTION = 1;
     private static final int OBB_FLUSH_MOUNT_STATE = 2;
+    private static final int OBB_VOLUME_ENDED = 3;  // DiamaneOS: vold destroyed an OBB volume
 
     // Last fstrim operation tracking
     private static final String LAST_FSTRIM_FILE = "last-fstrim";
@@ -1179,20 +1205,34 @@ class StorageManagerService extends IStorageManager.Stub
             final List<UserInfo> users = userManager.getUsers();
 
             extendWatchdogTimeout("#onReset might be slow");
+            // DiamaneOS: retain live storage sessions if removable teardown cannot start safely.
+            try {
+                mVold.preflightReset();
+            } catch (ServiceSpecificException e) {
+                if (e.errorCode == -android.system.OsConstants.EAGAIN) {
+                    deferStorageReset(e);
+                } else {
+                    Slog.wtf(TAG, e);
+                }
+                return;
+            } catch (RemoteException e) {
+                Slog.wtf(TAG, e);
+                return;
+            }
             mStorageSessionController.onReset(mVold, () -> {
                 mHandler.removeCallbacksAndMessages(null);
             });
 
             final int[] systemUnlockedUsers;
+            final ArrayMap<String, DiskInfo> oldDisks;
+            final ArrayMap<String, WatchedVolumeInfo> oldVolumes;
             synchronized (mLock) {
                 // make copy as sorting can change order
                 systemUnlockedUsers = Arrays.copyOf(mSystemUnlockedUsers,
                         mSystemUnlockedUsers.length);
 
-                mDisks.clear();
-                mVolumes.clear();
-
-                addInternalVolumeLocked();
+                oldDisks = new ArrayMap<>(mDisks);
+                oldVolumes = new ArrayMap<>(mVolumes.untrackedStorage());
             }
 
             try {
@@ -1202,7 +1242,26 @@ class StorageManagerService extends IStorageManager.Stub
                 //
                 // TODO(b/135341433): Remove cautious logging when FUSE is stable
                 Slog.i(TAG, "Resetting vold...");
-                mVold.reset();
+                try {
+                    mVold.reset();
+                } catch (ServiceSpecificException e) {
+                    if (e.errorCode != -android.system.OsConstants.EAGAIN) throw e;
+                    // Identity can change after the first check. The controller has closed its
+                    // sessions, so recreate the internal user volumes through normal callbacks.
+                    try {
+                        for (int userId : systemUnlockedUsers) {
+                            mVold.onUserStopped(userId);
+                            mVold.onUserStarted(userId);
+                            mStoraged.onUserStarted(userId);
+                        }
+                        restoreSystemUnlockedUsers(userManager, userManager.getUsers(),
+                                systemUnlockedUsers, /* restartSessions= */ true);
+                    } finally {
+                        deferStorageReset(e);
+                    }
+                    return;
+                }
+                clearStaleResetEntries(oldDisks, oldVolumes);
                 Slog.i(TAG, "Reset vold");
 
                 // Tell vold about all existing and started users
@@ -1217,7 +1276,8 @@ class StorageManagerService extends IStorageManager.Stub
                     mVold.onUserStarted(userId);
                     mStoraged.onUserStarted(userId);
                 }
-                restoreSystemUnlockedUsers(userManager, users, systemUnlockedUsers);
+                restoreSystemUnlockedUsers(userManager, users, systemUnlockedUsers,
+                        /* restartSessions= */ false);
                 mVold.onSecureKeyguardStateChanged(mSecureKeyguardShowing);
                 mStorageManagerInternal.onReset(mVold);
             } catch (Exception e) {
@@ -1226,8 +1286,32 @@ class StorageManagerService extends IStorageManager.Stub
         }
     }
 
+    private void deferStorageReset(ServiceSpecificException reason) {
+        Slog.w(TAG, "Removable storage teardown deferred", reason);
+        if (!mHandler.hasMessages(H_RESET)) {
+            mHandler.sendEmptyMessageDelayed(H_RESET,
+                    TimeUnit.SECONDS.toMillis(FAILED_MOUNT_RESET_TIMEOUT_SECONDS));
+        }
+    }
+
+    private void clearStaleResetEntries(ArrayMap<String, DiskInfo> disks,
+            ArrayMap<String, WatchedVolumeInfo> volumes) {
+        synchronized (mLock) {
+            // Preserve new objects published by the one-way vold listener during reset.
+            for (int i = 0; i < disks.size(); i++) {
+                final String id = disks.keyAt(i);
+                if (mDisks.get(id) == disks.valueAt(i)) mDisks.remove(id);
+            }
+            for (int i = 0; i < volumes.size(); i++) {
+                final String id = volumes.keyAt(i);
+                if (mVolumes.get(id) == volumes.valueAt(i)) mVolumes.remove(id);
+            }
+            addInternalVolumeLocked();
+        }
+    }
+
     private void restoreSystemUnlockedUsers(UserManager userManager, List<UserInfo> allUsers,
-            int[] systemUnlockedUsers) throws Exception {
+            int[] systemUnlockedUsers, boolean restartSessions) throws Exception {
         Arrays.sort(systemUnlockedUsers);
         UserManager.invalidateIsUserUnlockedCache();
         for (UserInfo user : allUsers) {
@@ -1243,6 +1327,10 @@ class StorageManagerService extends IStorageManager.Stub
                 continue;
             }
             Slog.w(TAG, "UNLOCK_USER lost from vold reset, will retry, user:" + userId);
+            if (restartSessions) {
+                // Vold kept its started-user set on refusal. Recreate the session before replay.
+                mVold.onUserStopped(userId);
+            }
             mVold.onUserStarted(userId);
             mStoraged.onUserStarted(userId);
             mHandler.obtainMessage(H_COMPLETE_UNLOCK_USER, userId, /* arg2 (unusued) */ 0)
@@ -1565,6 +1653,39 @@ class StorageManagerService extends IStorageManager.Stub
         }
 
         @Override
+        public void onDiskMedium(String diskId, String generation, long sizeBytes) {
+            synchronized (mLock) {
+                final DiskInfo disk = mDisks.get(diskId);
+                if (disk != null) {
+                    disk.mediumGeneration = generation;
+                    disk.mediumBytes = sizeBytes;
+                }
+            }
+        }
+
+        @Override
+        public void onDiskFormatOffer(String diskId, boolean offer) {
+            // DiamaneOS: vold's decision for the scan that follows (DiskInfo.isFormatOffered).
+            synchronized (mLock) {
+                final DiskInfo disk = mDisks.get(diskId);
+                if (disk != null) {
+                    disk.formatOffered = offer;
+                }
+            }
+        }
+
+        @Override
+        public void onVolumeCheckPending(String volId, boolean pending) {
+            // DiamaneOS: read-only while its filesystem VM checks it (VolumeInfo.checkPending).
+            synchronized (mLock) {
+                final WatchedVolumeInfo vol = mVolumes.get(volId);
+                if (vol != null) {
+                    vol.setCheckPending(pending);
+                }
+            }
+        }
+
+        @Override
         public void onDiskDestroyed(String diskId) {
             synchronized (mLock) {
                 final DiskInfo disk = mDisks.remove(diskId);
@@ -1646,6 +1767,11 @@ class StorageManagerService extends IStorageManager.Stub
             WatchedVolumeInfo vol = null;
             synchronized (mLock) {
                 vol = mVolumes.remove(volId);
+            }
+
+            // DiamaneOS: an OBB volume's end, whoever ended it: its record goes once (OBB_VOLUME_ENDED).
+            if (vol != null && vol.getType() == VolumeInfo.TYPE_OBB) {
+                mObbActionHandler.sendMessage(mObbActionHandler.obtainMessage(OBB_VOLUME_ENDED, volId));
             }
 
             if (vol != null) {
@@ -1866,18 +1992,16 @@ class StorageManagerService extends IStorageManager.Stub
                 if (rec == null) {
                     rec = new VolumeRecord(vol.getType(), vol.getFsUuid());
                     rec.partGuid = vol.getPartGuid();
+                    rec.diskSysPath = vol.getDisk() == null ? null : vol.getDisk().sysPath;
                     rec.createdMillis = System.currentTimeMillis();
                     if (vol.getType() == VolumeInfo.TYPE_PRIVATE) {
                         rec.nickname = vol.getDisk().getDescription();
                     }
                     mRecords.put(rec.fsUuid, rec);
-                } else {
-                    // Handle upgrade case where we didn't store partition GUID
-                    if (TextUtils.isEmpty(rec.partGuid)) {
-                        rec.partGuid = vol.getPartGuid();
-                    }
                 }
-
+                // DiamaneOS: UUID-only legacy records never acquire another partition's key association.
+                android.os.storage.AdoptedVolumeIdentity.bindExisting(rec, vol.getType(),
+                        vol.getPartGuid(), vol.getDisk());
                 rec.lastSeenMillis = System.currentTimeMillis();
                 writeSettingsLocked();
             }
@@ -2187,12 +2311,15 @@ class StorageManagerService extends IStorageManager.Stub
     private void connectVold() {
         IBinder binder = ServiceManager.getService("vold");
         if (binder != null) {
+            final IBinder target = binder;
             try {
                 binder.linkToDeath(new DeathRecipient() {
                     @Override
                     public void binderDied() {
+                        if (mVold == null || mVold.asBinder() != target) return;
                         Slog.w(TAG, "vold died; reconnecting");
                         mVold = null;
+                        mObbVold = null;
                         connectVold();
                     }
                 }, 0);
@@ -2202,11 +2329,31 @@ class StorageManagerService extends IStorageManager.Stub
         }
 
         if (binder != null) {
-            mVold = IVold.Stub.asInterface(binder);
+            final IVold vold = IVold.Stub.asInterface(binder);
+            mVold = vold;
             try {
-                mVold.setListener(mListener);
+                vold.setListener(mListener);
+                // DiamaneOS: OBB IDs and cleanup belong to this Binder service instance.
+                final com.android.server.storage.ObbCleanup.Connection live =
+                        new com.android.server.storage.ObbCleanup.Connection(binder, vold::destroyObb);
+                mObbVold = live;
+                mObbActionHandler.post(() -> {
+                    synchronized (mObbMounts) {
+                        for (ObbState state : mObbRecords.below("/")) {
+                            // DiamaneOS: only records of another vold session, by its Binder identity.
+                            if (com.android.server.storage.ObbCleanup.stale(state.connection, live)) {
+                                retryObbCleanup(state);
+                            }
+                        }
+                        // Resting cleanups start again with the new connection.
+                        for (int i = 0; i < mPendingObbCleanup.size(); i++) {
+                            retryObbCleanup(mPendingObbCleanup.valueAt(i));
+                        }
+                    }
+                });
             } catch (RemoteException e) {
                 mVold = null;
+                mObbVold = null;
                 Slog.w(TAG, "vold listener rejected; trying again", e);
             }
         } else {
@@ -2401,6 +2548,7 @@ class StorageManagerService extends IStorageManager.Stub
         final String fsUuid = readStringAttribute(in, ATTR_FS_UUID);
         final VolumeRecord meta = new VolumeRecord(type, fsUuid);
         meta.partGuid = readStringAttribute(in, ATTR_PART_GUID);
+        meta.diskSysPath = readStringAttribute(in, "diskSysPath");
         meta.nickname = readStringAttribute(in, ATTR_NICKNAME);
         meta.userFlags = in.getAttributeInt(null, ATTR_USER_FLAGS);
         meta.createdMillis = in.getAttributeLong(null, ATTR_CREATED_MILLIS, 0);
@@ -2416,6 +2564,7 @@ class StorageManagerService extends IStorageManager.Stub
         out.attributeInt(null, ATTR_TYPE, rec.type);
         writeStringAttribute(out, ATTR_FS_UUID, rec.fsUuid);
         writeStringAttribute(out, ATTR_PART_GUID, rec.partGuid);
+        writeStringAttribute(out, "diskSysPath", rec.diskSysPath);
         writeStringAttribute(out, ATTR_NICKNAME, rec.nickname);
         out.attributeInt(null, ATTR_USER_FLAGS, rec.userFlags);
         out.attributeLong(null, ATTR_CREATED_MILLIS, rec.createdMillis);
@@ -2460,7 +2609,7 @@ class StorageManagerService extends IStorageManager.Stub
         if (isMountDisallowed(vol)) {
             throw new SecurityException("Mounting " + volId + " restricted by policy");
         }
-        mount(vol);
+        mount(vol, IVold.MOUNT_FLAG_RESCAN);
     }
 
     private void remountAppStorageDirs(Map<Integer, String> pidPkgMap, int userId) {
@@ -2482,6 +2631,11 @@ class StorageManagerService extends IStorageManager.Stub
     }
 
     private void mount(WatchedVolumeInfo vol) {
+        mount(vol, 0);
+    }
+
+    // DiamaneOS: keep an explicit retry separate from automatic volume creation.
+    private void mount(WatchedVolumeInfo vol, int requestFlags) {
         try {
             Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "SMS.mount: " + vol.getId());
             if (matchesDeferredMountConditions(vol)) {
@@ -2492,7 +2646,7 @@ class StorageManagerService extends IStorageManager.Stub
             // TODO(b/135341433): Remove cautious logging when FUSE is stable
             Slog.i(TAG, "Mounting volume " + vol);
             extendWatchdogTimeout("#mount might be slow");
-            mVold.mount(vol.getId(), vol.getMountFlags(), vol.getMountUserId(),
+            mVold.mount(vol.getId(), vol.getMountFlags() | requestFlags, vol.getMountUserId(),
                     new IVoldMountCallback.Stub() {
                 @Override
                 public boolean onVolumeChecking(FileDescriptor fd, String path,
@@ -2568,17 +2722,11 @@ class StorageManagerService extends IStorageManager.Stub
         enforceAdminUserOrSystemUser();
 
         final WatchedVolumeInfo vol = findVolumeByIdOrThrow(volId);
-        final String fsUuid = vol.getFsUuid();
         try {
+            // DiamaneOS: an in-place format keeps the partition key and every saved record.
             mVold.format(vol.getId(), "auto");
-
-            // After a successful format above, we should forget about any
-            // records for the old partition, since it'll never appear again
-            if (!TextUtils.isEmpty(fsUuid)) {
-                forgetVolume(fsUuid);
-            }
         } catch (Exception e) {
-            Slog.wtf(TAG, e);
+            throw new IllegalStateException("The volume could not be formatted", e);
         }
     }
 
@@ -2630,14 +2778,60 @@ class StorageManagerService extends IStorageManager.Stub
         // DiamaneOS: like adoption, only an admin may erase or forget storage.
         enforceAdminUserOrSystemUser();
 
-        final CountDownLatch latch = findOrCreateDiskScanLatch(diskId);
+        final DiskInfo disk;
+        synchronized (mLock) {
+            disk = Objects.requireNonNull(mDisks.get(diskId)).clone();
+        }
+        partitionPublicConfirmed(diskId, disk.mediumGeneration, disk.mediumBytes, null);
+    }
 
-        extendWatchdogTimeout("#partition might be slow");
-        try {
-            mVold.partition(diskId, IVold.PARTITION_TYPE_PUBLIC, -1);
-            waitForLatch(latch, "partitionPublic", 3 * DateUtils.MINUTE_IN_MILLIS);
-        } catch (Exception e) {
-            Slog.wtf(TAG, e);
+    @android.annotation.EnforcePermission(android.Manifest.permission.MOUNT_FORMAT_FILESYSTEMS)
+    @Override
+    public void partitionPublicConfirmed(String diskId, String generation, long sizeBytes,
+            String forgetUuid) {
+        super.partitionPublicConfirmed_enforcePermission();
+        enforceAdminUserOrSystemUser();
+        partitionPublicConfirmed(diskId, generation, sizeBytes, forgetUuid, false);
+    }
+
+    @android.annotation.EnforcePermission(android.Manifest.permission.MOUNT_FORMAT_FILESYSTEMS)
+    @Override
+    public void partitionPublicRetryConfirmed(String diskId, String generation, long sizeBytes) {
+        super.partitionPublicRetryConfirmed_enforcePermission();
+        enforceAdminUserOrSystemUser();
+        partitionPublicConfirmed(diskId, generation, sizeBytes, null, true);
+    }
+
+    private void partitionPublicConfirmed(String diskId, String generation, long sizeBytes,
+            String forgetUuid, boolean freshConfirmation) {
+        // DiamaneOS: validation and key custody live in storage/ConfirmedPartition.
+        com.android.server.storage.ConfirmedPartition.run(diskId, generation, sizeBytes, forgetUuid,
+                () -> partitionView(diskId), () -> {
+                    final CountDownLatch latch = findOrCreateDiskScanLatch(diskId);
+                    extendWatchdogTimeout("#partition might be slow");
+                    if (freshConfirmation) {
+                        getVold().partitionPublicRetryConfirmed(diskId, generation, sizeBytes);
+                    } else {
+                        mVold.partitionConfirmed(diskId, IVold.PARTITION_TYPE_PUBLIC, -1,
+                                generation, sizeBytes);
+                    }
+                    waitForLatch(latch, "partitionPublicConfirmed", 3 * DateUtils.MINUTE_IN_MILLIS);
+                }, this::forgetVolume, freshConfirmation);
+    }
+
+    /** DiamaneOS: one consistent view for the confirmed partition operation. */
+    private com.android.server.storage.ConfirmedPartition.View partitionView(String diskId) {
+        synchronized (mLock) {
+            DiskInfo disk = mDisks.get(diskId);
+            return new com.android.server.storage.ConfirmedPartition.View(
+                    disk == null ? null : disk.clone(), java.util.Arrays.asList(getVolumes(0)));
+        }
+    }
+
+    /** DiamaneOS: no new adoptable storage while config_newAdoptableStorage is off (VolumeActions). */
+    private static void enforceNewAdoptableStorage() {
+        if (!VolumeActions.newAdoptableStorage()) {
+            throw new UnsupportedOperationException("New adoptable storage is off");
         }
     }
 
@@ -2647,6 +2841,7 @@ class StorageManagerService extends IStorageManager.Stub
         super.partitionPrivate_enforcePermission();
 
         enforceAdminUserOrSystemUser();
+        enforceNewAdoptableStorage();  // DiamaneOS: off unless config_newAdoptableStorage
 
         final CountDownLatch latch = findOrCreateDiskScanLatch(diskId);
 
@@ -2655,7 +2850,7 @@ class StorageManagerService extends IStorageManager.Stub
             mVold.partition(diskId, IVold.PARTITION_TYPE_PRIVATE, -1);
             waitForLatch(latch, "partitionPrivate", 3 * DateUtils.MINUTE_IN_MILLIS);
         } catch (Exception e) {
-            Slog.wtf(TAG, e);
+            throw new IllegalStateException("Partitioning did not complete", e);
         }
     }
 
@@ -2665,6 +2860,7 @@ class StorageManagerService extends IStorageManager.Stub
         super.partitionMixed_enforcePermission();
 
         enforceAdminUserOrSystemUser();
+        enforceNewAdoptableStorage();  // DiamaneOS: off unless config_newAdoptableStorage
 
         final CountDownLatch latch = findOrCreateDiskScanLatch(diskId);
 
@@ -2673,7 +2869,7 @@ class StorageManagerService extends IStorageManager.Stub
             mVold.partition(diskId, IVold.PARTITION_TYPE_MIXED, ratio);
             waitForLatch(latch, "partitionMixed", 3 * DateUtils.MINUTE_IN_MILLIS);
         } catch (Exception e) {
-            Slog.wtf(TAG, e);
+            throw new IllegalStateException("Partitioning did not complete", e);
         }
     }
 
@@ -2718,9 +2914,18 @@ class StorageManagerService extends IStorageManager.Stub
         Objects.requireNonNull(fsUuid);
 
         synchronized (mLock) {
+            final VolumeRecord selected = mRecords.get(fsUuid);
+            if (selected != null) android.os.storage.AdoptedVolumeIdentity.checkForget(
+                    selected, java.util.Arrays.asList(getVolumes(0)));
             final VolumeRecord rec = mRecords.remove(fsUuid);
             if (rec != null && !TextUtils.isEmpty(rec.partGuid)) {
-                mHandler.obtainMessage(H_PARTITION_FORGET, rec).sendToTarget();
+                // DiamaneOS: the native message would delete both the shared and filesystem keys.
+                if (android.os.storage.AdoptedVolumeIdentity.partitionKeyInUse(
+                        rec.partGuid, mRecords.values())) {
+                    Slog.i(TAG, "Forgot storage metadata and retained the shared native keys");
+                } else {
+                    mHandler.obtainMessage(H_PARTITION_FORGET, rec).sendToTarget();
+                }
             }
             mCallbacks.notifyVolumeForgotten(fsUuid);
 
@@ -2744,10 +2949,13 @@ class StorageManagerService extends IStorageManager.Stub
         enforceAdminUserOrSystemUser();
 
         synchronized (mLock) {
+            // DiamaneOS: the keys of a present filesystem stay, an ambiguous record refuses the whole forget.
+            final java.util.List<VolumeRecord> keys = android.os.storage.AdoptedVolumeIdentity.keysToForgetForAll(
+                    mRecords.values(), java.util.Arrays.asList(getVolumes(0)));
             for (int i = 0; i < mRecords.size(); i++) {
                 final String fsUuid = mRecords.keyAt(i);
                 final VolumeRecord rec = mRecords.valueAt(i);
-                if (!TextUtils.isEmpty(rec.partGuid)) {
+                if (keys.contains(rec)) {
                     mHandler.obtainMessage(H_PARTITION_FORGET, rec).sendToTarget();
                 }
                 mCallbacks.notifyVolumeForgotten(fsUuid);
@@ -3262,8 +3470,10 @@ class StorageManagerService extends IStorageManager.Stub
         warnOnNotMounted();
 
         final ObbState state;
+        // DiamaneOS: only the caller's own image, by its canonical path.
+        final String canonicalPath = ObbRecords.canonical(rawPath);
         synchronized (mObbMounts) {
-            state = mObbPathToStateMap.get(rawPath);
+            state = mObbRecords.find(Binder.getCallingUid(), canonicalPath);
         }
         if (state == null) {
             Slog.w(TAG, "Failed to find OBB mounted at " + rawPath);
@@ -3276,8 +3486,9 @@ class StorageManagerService extends IStorageManager.Stub
     @Override
     public boolean isObbMounted(String rawPath) {
         Objects.requireNonNull(rawPath, "rawPath cannot be null");
+        final String canonicalPath = ObbRecords.canonical(rawPath);  // DiamaneOS: the caller's own only
         synchronized (mObbMounts) {
-            return mObbPathToStateMap.containsKey(rawPath);
+            return mObbRecords.find(Binder.getCallingUid(), canonicalPath) != null;
         }
     }
 
@@ -3337,13 +3548,14 @@ class StorageManagerService extends IStorageManager.Stub
         Objects.requireNonNull(rawPath, "rawPath cannot be null");
 
         final ObbState existingState;
+        final int callingUid = Binder.getCallingUid();
+        final String canonicalPath = ObbRecords.canonical(rawPath);  // DiamaneOS: the caller's own only
         synchronized (mObbMounts) {
-            existingState = mObbPathToStateMap.get(rawPath);
+            existingState = mObbRecords.find(callingUid, canonicalPath);
         }
 
         if (existingState != null) {
             // TODO: separate state object from request data
-            final int callingUid = Binder.getCallingUid();
             final ObbState newState = new ObbState(rawPath, existingState.canonicalPath,
                     callingUid, token, nonce, existingState.volId);
             final ObbAction action = new UnmountObbAction(newState, force);
@@ -4344,10 +4556,11 @@ class StorageManagerService extends IStorageManager.Stub
             throw e;
         }
 
-        mObbPathToStateMap.put(obbState.rawPath, obbState);
+        mObbRecords.add(obbState);
     }
 
-    private void removeObbStateLocked(ObbState obbState) {
+    /** Removes the state's record: true only for the call that removed it (DiamaneOS). */
+    private boolean removeObbStateLocked(ObbState obbState) {
         final IBinder binder = obbState.getBinder();
         final List<ObbState> obbStates = mObbMounts.get(binder);
         if (obbStates != null) {
@@ -4359,7 +4572,7 @@ class StorageManagerService extends IStorageManager.Stub
             }
         }
 
-        mObbPathToStateMap.remove(obbState.rawPath);
+        return mObbRecords.remove(obbState);
     }
 
     private class ObbActionHandler extends Handler {
@@ -4386,42 +4599,71 @@ class StorageManagerService extends IStorageManager.Stub
                     if (DEBUG_OBB)
                         Slog.i(TAG, "Flushing all OBB state for path " + path);
 
+                    // DiamaneOS: each image below the volume ends once, in vold too (vold may have ended it already,
+                    // and then its onVolumeDestroyed finds no record).
+                    final List<ObbState> obbStatesToRemove = new ArrayList<>();
                     synchronized (mObbMounts) {
-                        final List<ObbState> obbStatesToRemove = new ArrayList<>();
-
-                        final Iterator<ObbState> i = mObbPathToStateMap.values().iterator();
-                        while (i.hasNext()) {
-                            final ObbState state = i.next();
-
-                            /*
-                             * If this entry's source file is in the volume path
-                             * that got unmounted, remove it because it's no
-                             * longer valid.
-                             */
-                            if (state.canonicalPath.startsWith(path)) {
-                                obbStatesToRemove.add(state);
-                            }
+                        for (final ObbState obbState : mObbRecords.below(path)) {
+                            obbStatesToRemove.add(obbState);
                         }
-
-                        for (final ObbState obbState : obbStatesToRemove) {
-                            if (DEBUG_OBB)
-                                Slog.i(TAG, "Removing state for " + obbState.rawPath);
-
-                            removeObbStateLocked(obbState);
-
-                            try {
-                                obbState.token.onObbResult(obbState.rawPath, obbState.nonce,
-                                        OnObbStateChangeListener.UNMOUNTED);
-                            } catch (RemoteException e) {
-                                Slog.i(TAG, "Couldn't send unmount notification for  OBB: "
-                                        + obbState.rawPath);
-                            }
+                    }
+                    for (final ObbState obbState : obbStatesToRemove) {
+                        if (DEBUG_OBB)
+                            Slog.i(TAG, "Removing state for " + obbState.rawPath);
+                        if (endObbInVold(obbState)) {
+                            synchronized (mObbMounts) { removeObbStateLocked(obbState); }
+                            notifyObbEnded(obbState);
+                        } else {
+                            retryObbCleanup(obbState);
                         }
+                    }
+                    break;
+                }
+                case OBB_VOLUME_ENDED: {
+                    // DiamaneOS: vold destroyed the volume (its VM ended, a drive took its place, the app's unmount):
+                    // the one terminal event of an image. The record goes once and the app hears of it.
+                    final ObbState obbState;
+                    mPendingObbCleanup.remove((String) msg.obj);
+                    synchronized (mObbMounts) {
+                        obbState = mObbRecords.findByVolId((String) msg.obj);
+                        if (obbState != null) removeObbStateLocked(obbState);
+                    }
+                    if (obbState != null) {
+                        Slog.w(TAG, "OBB " + obbState.volId + " ended in vold, its record goes");
+                        notifyObbEnded(obbState);
                     }
                     break;
                 }
             }
         }
+    }
+
+    /** DiamaneOS: tells the app that mounted the image that it is not mounted any more. */
+    private static void notifyObbEnded(ObbState obbState) {
+        try {
+            obbState.token.onObbResult(obbState.rawPath, obbState.nonce,
+                    OnObbStateChangeListener.UNMOUNTED);
+        } catch (RemoteException e) {
+            Slog.i(TAG, "Couldn't send unmount notification for  OBB: " + obbState.rawPath);
+        }
+    }
+
+    /** DiamaneOS: destroyObb is idempotent and returns only after the native object ended. */
+    private boolean endObbInVold(ObbState state) {
+        return com.android.server.storage.ObbCleanup.end(
+                com.android.server.storage.ObbCleanup.inSession(() -> mObbVold, state.connection), state.volId,
+                () -> mPendingObbCleanup.remove(state.volId));
+    }
+
+    /** DiamaneOS: even rollback without a live listener retains its native ID until cleanup succeeds. */
+    private void retryObbCleanup(ObbState state) {
+        mPendingObbCleanup.retry(state,
+                com.android.server.storage.ObbCleanup.inSession(() -> mObbVold, state.connection),
+                (work, delay) -> mObbActionHandler.postDelayed(work, delay), ended -> {
+                    synchronized (mObbMounts) {
+                        if (removeObbStateLocked(ended)) notifyObbEnded(ended);
+                    }
+                });
     }
 
     private static class ObbException extends Exception {
@@ -4497,17 +4739,30 @@ class StorageManagerService extends IStorageManager.Stub
 
             final boolean isMounted;
             synchronized (mObbMounts) {
-                isMounted = mObbPathToStateMap.containsKey(mObbState.rawPath);
+                // DiamaneOS: the same image of the same owner, whatever path named it.
+                isMounted = mObbRecords.find(mObbState.ownerUid, mObbState.canonicalPath) != null;
             }
-            if (isMounted) {
+            boolean pending = false;
+            for (int i = 0; i < mPendingObbCleanup.size(); i++) {
+                ObbState state = mPendingObbCleanup.valueAt(i);
+                if (state.ownerUid == mObbState.ownerUid
+                        && state.canonicalPath.equals(mObbState.canonicalPath)) pending = true;
+            }
+            if (isMounted || pending) {
                 throw new ObbException(ERROR_ALREADY_MOUNTED,
                         "Attempt to mount OBB which is already mounted: " + mObbInfo.filename);
             }
 
             try {
-                mObbState.volId = mVold.createObb(mObbState.canonicalPath, mObbState.ownerGid,
+                final IVold vold = mVold;
+                mObbState.connection = mObbVold;
+                if (vold == null || mObbState.connection == null
+                        || mObbState.connection.identity() != vold.asBinder()) {
+                    throw new IllegalStateException("vold is disconnected");
+                }
+                mObbState.volId = vold.createObb(mObbState.canonicalPath, mObbState.ownerGid,
                         mObbState.userId);
-                mVold.mount(mObbState.volId, 0, -1, null);
+                vold.mount(mObbState.volId, 0, -1, null);
 
                 if (DEBUG_OBB)
                     Slog.d(TAG, "Successfully mounted OBB " + mObbState.canonicalPath);
@@ -4518,6 +4773,8 @@ class StorageManagerService extends IStorageManager.Stub
 
                 notifyObbStateChange(MOUNTED);
             } catch (Exception e) {
+                // DiamaneOS: a failed mount or a listener gone before it was linked leaves nothing in vold.
+                if (!endObbInVold(mObbState)) retryObbCleanup(mObbState);
                 throw new ObbException(ERROR_COULD_NOT_MOUNT, e);
             }
         }
@@ -4546,33 +4803,32 @@ class StorageManagerService extends IStorageManager.Stub
 
             final ObbState existingState;
             synchronized (mObbMounts) {
-                existingState = mObbPathToStateMap.get(mObbState.rawPath);
+                // DiamaneOS: the image this request was made for, if it is still recorded.
+                existingState = mObbRecords.findByVolId(mObbState.volId);
             }
 
             if (existingState == null) {
                 throw new ObbException(ERROR_NOT_MOUNTED, "Missing existingState");
             }
 
-            if (existingState.ownerGid != mObbState.ownerGid) {
+            // DiamaneOS: the app's own full uid, in its own user (the shared app gid is the same in every user).
+            if (existingState.ownerUid != mObbState.ownerUid) {
                 notifyObbStateChange(new ObbException(ERROR_PERMISSION_DENIED,
                         "Permission denied to unmount OBB " + existingState.rawPath
-                                + " (owned by GID " + existingState.ownerGid + ")"));
+                                + " (owned by UID " + existingState.ownerUid + ")"));
                 return;
             }
 
-            try {
-                mVold.unmount(mObbState.volId);
-                mVold.destroyObb(mObbState.volId);
-                mObbState.volId = null;
-
-                synchronized (mObbMounts) {
-                    removeObbStateLocked(existingState);
-                }
-
-                notifyObbStateChange(UNMOUNTED);
-            } catch (Exception e) {
-                throw new ObbException(ERROR_COULD_NOT_UNMOUNT, e);
+            // DiamaneOS: retain the user's record until vold confirms a terminal native result.
+            if (!endObbInVold(existingState)) {
+                retryObbCleanup(existingState);
+                throw new ObbException(ERROR_COULD_NOT_UNMOUNT, "Native cleanup remains pending");
             }
+            synchronized (mObbMounts) {
+                removeObbStateLocked(existingState);
+            }
+            mObbState.volId = null;
+            notifyObbStateChange(UNMOUNTED);
         }
 
         @Override
@@ -4893,19 +5149,7 @@ class StorageManagerService extends IStorageManager.Stub
                 pw.decreaseIndent();
             }
             pw.decreaseIndent();
-
-            pw.println();
-            pw.println("mObbPathToStateMap:");
-            pw.increaseIndent();
-            final Iterator<Entry<String, ObbState>> maps =
-                    mObbPathToStateMap.entrySet().iterator();
-            while (maps.hasNext()) {
-                final Entry<String, ObbState> e = maps.next();
-                pw.print(e.getKey());
-                pw.print(" -> ");
-                pw.println(e.getValue());
-            }
-            pw.decreaseIndent();
+            // DiamaneOS: mObbMounts above lists every recorded image (ObbRecords holds the same states).
         }
 
         synchronized (mCloudMediaProviders) {
@@ -4936,6 +5180,13 @@ class StorageManagerService extends IStorageManager.Stub
 
         private final CopyOnWriteArraySet<StorageManagerInternal.CloudProviderChangeListener>
                 mCloudProviderChangeListeners = new CopyOnWriteArraySet<>();
+
+        @Override
+        public void eraseAdoptableDiskForReset(DiskInfo disk, long deadlineMillis) {
+            com.android.server.storage.ConfirmedPartition.runForReset(disk, partitionView(disk.id),
+                    () -> getVold().partitionPublicForReset(disk.id, disk.mediumGeneration,
+                            disk.mediumBytes, deadlineMillis));
+        }
 
         @Override
         public boolean isFuseMounted(int userId) {
