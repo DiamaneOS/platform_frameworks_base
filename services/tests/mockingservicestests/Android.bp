@@ -69,6 +69,8 @@ android_test {
         "service-permission.impl",
         "service-sdksandbox.impl",
         "services.aiseal",
+        // DiamaneOS: exercise the session-user presentation filters with their service implementation.
+        "services.autofill",
         "services.backup",
         "services.companion",
         "services.contentrestriction",

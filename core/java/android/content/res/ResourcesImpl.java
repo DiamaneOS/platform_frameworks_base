@@ -676,6 +676,7 @@ public class ResourcesImpl {
                 mComplexColorCache.onConfigurationChange(configChanges);
                 mAnimatorCache.onConfigurationChange(configChanges);
                 mStateListAnimatorCache.onConfigurationChange(configChanges);
+                ImageFileGates.onConfigurationChange(this, configChanges); // DiamaneOS
 
                 flushLayoutCache();
             }
@@ -791,6 +792,7 @@ public class ResourcesImpl {
             mComplexColorCache.clear();
             mAnimatorCache.clear();
             mStateListAnimatorCache.clear();
+            ImageFileGates.clear(this); // DiamaneOS
             flushLayoutCache();
         }
     }
@@ -849,12 +851,19 @@ public class ResourcesImpl {
                 key = cacheKeyForCookieAsset(value.assetCookie, value.data, isCapped);
             }
 
-            int cacheGeneration = caches.getGeneration();
+            // DiamaneOS: drawables of an APK behind an image file gate are made for that gate only. They are never
+            // taken from or put into the caches shared with plain loads: the gate's own cache keeps those it made
+            // wholly of exact copies (ImageFileGate.cleanSince).
+            final ImageFileGate gate = isColorDrawable ? null : ImageFileGates.gateFor(wrapper, mAssets, value);
+            final boolean gated = gate != null;
+            final DrawableCache drawableCache = gated ? ImageFileGates.cacheFor(this, gate) : caches;
+            final long gateMark = gated ? gate.loadMark() : -1;
+            int cacheGeneration = drawableCache.getGeneration();
             // First, check whether we have a cached version of this drawable
             // that was inflated against the specified theme. Skip the cache if
             // we're currently preloading or we're not using the cache.
-            if (!mPreloading && useCache) {
-                Drawable cachedDrawable = caches.getInstance(key, wrapper, theme);
+            if (!mPreloading && useCache && (!gated || gateMark != -1)) {
+                Drawable cachedDrawable = drawableCache.getInstance(key, wrapper, theme);
                 if (cachedDrawable != null) {
                     cachedDrawable.setChangingConfigurations(value.changingConfigurations);
                     return cachedDrawable;
@@ -864,7 +873,9 @@ public class ResourcesImpl {
             // Next, check preloaded drawables. Preloaded drawables may contain
             // unresolved theme attributes.
             final Drawable.ConstantState cs;
-            if (isColorDrawable) {
+            if (gated) { // DiamaneOS
+                cs = null;
+            } else if (isColorDrawable) {
                 cs = sPreloadedColorDrawables.get(key);
             } else {
                 cs = sPreloadedDrawables[mConfiguration.getLayoutDirection()].get(key);
@@ -901,8 +912,9 @@ public class ResourcesImpl {
             // pollute the cache with drawables loaded from a foreign density.
             if (dr != null) {
                 dr.setChangingConfigurations(value.changingConfigurations);
-                if (useCache) {
-                    cacheDrawable(value, isColorDrawable, caches, theme, canApplyTheme, key, dr,
+                if (useCache && (!gated
+                        || (gateMark != -1 && !mPreloading && gate.cleanSince(gateMark)))) { // DiamaneOS
+                    cacheDrawable(value, isColorDrawable, drawableCache, theme, canApplyTheme, key, dr,
                             cacheGeneration);
                     if (needsNewDrawableAfterCache) {
                         Drawable.ConstantState state = dr.getConstantState();
@@ -1141,6 +1153,11 @@ public class ResourcesImpl {
 
 
         final Drawable dr;
+        // DiamaneOS: a bitmap file of an APK outside the system image is never decoded in this process.
+        final ImageFileGate gate = ImageFileGates.gateFor(wrapper, mAssets, value);
+        if (gate != null && !file.endsWith(".xml")) {
+            return gate.loadImage(wrapper, value, ImageFileGates.apkPathForCookie(mAssets, value.assetCookie));
+        }
 
         Trace.traceBegin(Trace.TRACE_TAG_RESOURCES, file);
         LookupStack stack = mLookupStack.get();
@@ -1179,6 +1196,11 @@ public class ResourcesImpl {
             }
         } catch (Exception | StackOverflowError e) {
             Trace.traceEnd(Trace.TRACE_TAG_RESOURCES);
+            if (gate != null) {
+                // DiamaneOS: an image inside it could not be made: an empty drawable, not a failed layout.
+                return gate.onXmlDrawableFailed(wrapper, value,
+                        e instanceof Exception ? (Exception) e : new Exception(e));
+            }
             final NotFoundException rnf = new NotFoundException(
                     "File " + file + " from drawable resource ID #0x" + Integer.toHexString(id));
             rnf.initCause(e);
@@ -1186,7 +1208,8 @@ public class ResourcesImpl {
         }
         Trace.traceEnd(Trace.TRACE_TAG_RESOURCES);
 
-        return dr;
+        // DiamaneOS: an XML drawable whose image files fill in later loads again then (ImageFileGate).
+        return gate != null ? gate.onXmlDrawableLoaded(wrapper, value, id, density, dr) : dr;
     }
 
     private Drawable loadColorOrXmlDrawable(@NonNull Resources wrapper, @NonNull TypedValue value,
