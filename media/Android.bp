@@ -64,3 +64,13 @@ java_atomslog_library {
     class_name: "AudioAtomsLog",
     sdk_version: "system_current",
 }
+
+// DiamaneOS: the metadata parser budget and its tests run together on the host.
+java_test_host {
+    name: "diamaneos-exif-metadata-tests",
+    srcs: [
+        "java/android/media/ExifMetadataBudget.java",
+        "tests/diamaneos/ExifMetadataBudgetTest.java",
+    ],
+    static_libs: ["junit"],
+}
