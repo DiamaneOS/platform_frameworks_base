@@ -495,7 +495,9 @@ public class PipUmoMenuView extends PipMenuView {
         if (iconType == Icon.TYPE_URI || iconType == Icon.TYPE_URI_ADAPTIVE_BITMAP) {
             actionView.setImageDrawable(null);
         } else {
-            action.getIcon().loadDrawableAsync(mContextForUser, d -> {
+            final int iconUpdate = mActionIcons.newUpdate(); // DiamaneOS
+            // DiamaneOS: through PipActionIcons, the app's image decoded in the VM.
+            mActionIcons.load(mContextForUser, action, mMainHandler, iconUpdate, d -> {
                 if (d != null) {
                     if (actionView == mPrimaryActionView) {
                         // Tint primary action icon based on dynamic contrast check.
@@ -518,7 +520,7 @@ public class PipUmoMenuView extends PipMenuView {
                     }
                     actionView.setImageDrawable(d);
                 }
-            }, mMainHandler);
+            });
         }
         actionView.setContentDescription(action.getContentDescription());
         if (action.isEnabled()) {

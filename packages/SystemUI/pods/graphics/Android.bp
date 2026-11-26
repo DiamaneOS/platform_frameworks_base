@@ -31,6 +31,7 @@ java_library {
         "androidx.annotation_annotation",
         "androidx.core_core",
         "com.android.systemui.graphics_api",
+        "diamaneos-decode-client", // DiamaneOS: images from apps decoded in the protected VM
         "kotlinx_coroutines",
         "tracinglib-platform",
         // go/keep-sorted end

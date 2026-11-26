@@ -15,6 +15,7 @@
  */
 package com.android.systemui.clipboardoverlay
 
+import de.diamaneos.decode.client.VmDecode
 import android.content.ClipData
 import android.content.ClipDescription.EXTRA_IS_SENSITIVE
 import android.content.Context
@@ -54,9 +55,25 @@ data class ClipboardModel(
         if (_bitmap == null && type == Type.IMAGE && uri != null) {
             try {
                 val size = context.resources.getDimensionPixelSize(R.dimen.overlay_x_scale)
-                _bitmap = context.contentResolver.loadThumbnail(uri, Size(size, size * 4), null)
-            } catch (e: IOException) {
-                Log.e(TAG, "Thumbnail loading failed!", e)
+                // DiamaneOS: decoded in the protected VM, never in SystemUI, and turned as loadThumbnail turns it.
+                // Null (no preview) when that fails. The image is of the user whose resolver opens it, or of the
+                // user the URI names.
+                _bitmap =
+                    ClipboardVmThumbnail.loader.load(
+                        context,
+                        context.contentResolver,
+                        uri,
+                        source,
+                        context.userId,
+                        VmDecode.PRIORITY_USER_WAITING,
+                        size,
+                        size * 4,
+                        VmDecode.deadlineIn(3_000),
+                    )
+            } catch (e: VmDecode.UnavailableException) {
+                Log.w(TAG, "Thumbnail not decoded in the VM: ${e.message}")
+            } catch (e: VmDecode.RejectedException) {
+                Log.w(TAG, "Thumbnail not decoded in the VM: ${e.message}")
             }
         }
         return _bitmap

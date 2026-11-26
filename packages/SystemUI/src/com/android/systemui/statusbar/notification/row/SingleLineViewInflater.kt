@@ -16,11 +16,14 @@
 
 package com.android.systemui.statusbar.notification.row
 
+import de.diamaneos.decode.client.StoredIcons
+import de.diamaneos.decode.client.VmIcons
 import android.app.Notification
 import android.app.Notification.MessagingStyle
 import android.app.Person
 import android.content.Context
 import android.graphics.Typeface
+import android.os.UserHandle
 import android.graphics.drawable.Icon
 import android.text.Spannable
 import android.text.SpannableString
@@ -337,6 +340,13 @@ object SingleLineViewInflater {
         systemUiContext: Context,
     ): ConversationAvatar {
         val userKey = user.getKeyOrName()
+        // DiamaneOS: avatars are charged to the posting app. They are images of its user (VmDecode OWNER_USER),
+        // decoded with a context of that user. Without the app's uid they are not decoded.
+        val posterInfo = StoredIcons.appInfoOf(notification)
+        val poster =
+            posterInfo?.packageName ?: de.diamaneos.decode.client.VmDecode.unknownOwner("conversation")
+        val avatarContext =
+            posterInfo?.let { VmIcons.userContext(systemUiContext, UserHandle.getUserId(it.uid)) }
         var conversationIcon: Icon? = shortcutIcon
         var conversationText: CharSequence? = conversationTitle
 
@@ -374,7 +384,9 @@ object SingleLineViewInflater {
 
         // If is one-to-one or the conversation has an icon, return a single icon
         if (!isGroupConversation || conversationIcon != null) {
-            return SingleIcon(conversationIcon?.loadDrawable(systemUiContext))
+            return SingleIcon(
+                avatarContext?.let { VmIcons.loadDrawable(conversationIcon, it, poster, VM_PERSON_MAX_PX) }
+            )
         }
 
         // Otherwise, let's find the two last conversations to build a face pile:
@@ -419,8 +431,10 @@ object SingleLineViewInflater {
         }
 
         return FacePile(
-            topIconDrawable = secondLastIcon.loadDrawable(systemUiContext),
-            bottomIconDrawable = lastIcon.loadDrawable(systemUiContext),
+            topIconDrawable =
+                avatarContext?.let { VmIcons.loadDrawable(secondLastIcon, it, poster, VM_PERSON_MAX_PX) },
+            bottomIconDrawable =
+                avatarContext?.let { VmIcons.loadDrawable(lastIcon, it, poster, VM_PERSON_MAX_PX) },
             bottomBackgroundColor = builder.getBackgroundColor(/* isHeader= */ false),
         )
     }
@@ -499,3 +513,6 @@ object SingleLineViewInflater {
 
     private val peopleHelper = PeopleHelper()
 }
+
+/** Upper bound for conversation icons decoded in the VM. */
+private const val VM_PERSON_MAX_PX = 512

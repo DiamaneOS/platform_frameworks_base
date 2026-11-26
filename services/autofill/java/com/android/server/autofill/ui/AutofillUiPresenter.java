@@ -214,5 +214,10 @@ public interface AutofillUiPresenter {
          */
         @UiThread
         void onShown(int uiType, int datasetSize);
+
+        // DiamaneOS: the user the session fills for, whose service images are made (AutofillViews).
+        default int getImagesUserId() {
+            return android.os.UserHandle.USER_NULL;
+        }
     }
 }

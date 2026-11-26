@@ -297,6 +297,7 @@ public class StandardPipMenuView extends PipMenuView {
                             : View.GONE);
                 }
 
+                final int iconUpdate = mActionIcons.newUpdate(); // DiamaneOS
                 final boolean isLandscapePip = bounds != null
                         && (bounds.width() > bounds.height());
                 for (int i = 0; i < mActions.size(); i++) {
@@ -310,12 +311,13 @@ public class StandardPipMenuView extends PipMenuView {
                     if (iconType == Icon.TYPE_URI || iconType == Icon.TYPE_URI_ADAPTIVE_BITMAP) {
                         actionView.setImageDrawable(null);
                     } else {
-                        action.getIcon().loadDrawableAsync(mContextForUser, d -> {
+                        // DiamaneOS: through PipActionIcons, the app's image decoded in the VM.
+                        mActionIcons.load(mContextForUser, action, mMainHandler, iconUpdate, d -> {
                             if (d != null) {
                                 d.setTint(Color.WHITE);
                                 actionView.setImageDrawable(d);
                             }
-                        }, mMainHandler);
+                        });
                     }
                     actionView.setCustomCloseBackgroundVisibility(
                             isCloseAction ? View.VISIBLE : View.GONE);

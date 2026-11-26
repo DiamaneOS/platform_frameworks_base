@@ -69,7 +69,7 @@ open class SelectionToolbarActionInflaterImpl @Inject constructor() :
                 buttonText.setPaddingRelative(0, 0, 0, 0)
             } else {
                 buttonIcon.visibility = View.VISIBLE
-                buttonIcon.setImageDrawable(menuItem.icon.loadDrawable(menuItemButton.context))
+                SelectionToolbarIcons.show(buttonIcon, menuItem.icon) // DiamaneOS: never decoded here
                 buttonText.setPaddingRelative(iconTextSpacing, 0, 0, 0)
             }
         }

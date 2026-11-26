@@ -523,6 +523,8 @@ android_library {
     defaults: ["SystemUI-srcs-defaults"],
     static_libs: [
         "//frameworks/libs/systemui/mechanics/compose:mechanics-compose",
+        "SettingsLibSettingsTheme",
+        "tallytokens",
         "//frameworks/libs/systemui:SystemUI-compile-constants",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
         "//frameworks/libs/systemui:contextualeducationlib",
@@ -665,6 +667,7 @@ android_library {
         "com_android_server_accessibility_flags_lib",
         "com_android_systemui_flags_lib",
         "de_diamaneos_systemui_flags_lib",
+        "diamaneos-decode-client", // DiamaneOS: images from apps decoded in the protected VM
         "com_android_wm_shell_flags_lib",
         "dagger2",
         "device_state_flags_lib",

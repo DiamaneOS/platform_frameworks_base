@@ -49,6 +49,7 @@ import androidx.annotation.Nullable;
 
 import com.android.internal.graphics.ColorUtils;
 import com.android.wm.shell.R;
+import com.android.wm.shell.common.pip.PipActionIcons;
 import com.android.wm.shell.common.pip.PipUtils;
 
 import java.util.ArrayList;
@@ -59,6 +60,10 @@ import java.util.List;
  * on the presence of overlay actions in PictureInPictureParams.
  */
 public class PipOverlayMenuView extends FrameLayout {
+
+    // DiamaneOS: action icons are never decoded here (PipActionIcons).
+    private final PipActionIcons mPrimaryActionIcons = new PipActionIcons();
+    private final PipActionIcons mSecondaryActionIcons = new PipActionIcons();
 
     private static final String TRACE_SECTION_SHOW_CTA = "PipOverlayMenu::showCta";
 
@@ -269,20 +274,23 @@ public class PipOverlayMenuView extends FrameLayout {
 
             // Use mContextForUser and mMainHandler to run view hierarchy modifications on the
             // correct user/thread
-            action.getIcon()
-                    .loadDrawableAsync(
-                            mContextForUser,
-                            d -> {
-                                if (d != null
-                                        && !mIsPrimaryPill
-                                        && PipUtils.remoteActionsMatch(mPrimaryAction, action)) {
-                                    mPrimaryActionView.setBackground(
-                                            createPrimaryBackground(
-                                                    false, d, textColor, accentColor));
-                                    mPrimaryActionView.setBackgroundTintList(null);
-                                }
-                            },
-                            mMainHandler);
+            // DiamaneOS: through PipActionIcons, the app's image decoded in the VM.
+            final int primaryUpdate = mPrimaryActionIcons.newUpdate();
+            mPrimaryActionIcons.load(
+                    mContextForUser,
+                    action,
+                    mMainHandler,
+                    primaryUpdate,
+                    d -> {
+                        if (d != null
+                                && !mIsPrimaryPill
+                                && PipUtils.remoteActionsMatch(mPrimaryAction, action)) {
+                            mPrimaryActionView.setBackground(
+                                    createPrimaryBackground(
+                                            false, d, textColor, accentColor));
+                            mPrimaryActionView.setBackgroundTintList(null);
+                        }
+                    });
         }
     }
 
@@ -316,6 +324,7 @@ public class PipOverlayMenuView extends FrameLayout {
             mSecondaryActionsContainer.addView(actionView);
         }
 
+        final int secondaryUpdate = mSecondaryActionIcons.newUpdate(); // DiamaneOS
         for (int i = 0; i < secondaryActions.size(); i++) {
             final RemoteAction action = secondaryActions.get(i);
             final PipMenuActionView actionView =
@@ -356,16 +365,18 @@ public class PipOverlayMenuView extends FrameLayout {
                     });
 
             // Load the icon and tint it with Color.WHITE to ensure static white rendering
-            action.getIcon()
-                    .loadDrawableAsync(
-                            mContextForUser,
-                            d -> {
-                                if (d != null) {
-                                    d.setTint(Color.WHITE);
-                                    actionView.setImageDrawable(d);
-                                }
-                            },
-                            mMainHandler);
+            // DiamaneOS: through PipActionIcons, the app's image decoded in the VM.
+            mSecondaryActionIcons.load(
+                    mContextForUser,
+                    action,
+                    mMainHandler,
+                    secondaryUpdate,
+                    d -> {
+                        if (d != null) {
+                            d.setTint(Color.WHITE);
+                            actionView.setImageDrawable(d);
+                        }
+                    });
 
             // Apply margin identical to standard control buttons
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) actionView.getLayoutParams();
