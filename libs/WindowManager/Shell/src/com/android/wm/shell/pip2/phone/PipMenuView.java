@@ -51,6 +51,7 @@ import android.widget.FrameLayout;
 import com.android.internal.protolog.ProtoLog;
 import com.android.wm.shell.R;
 import com.android.wm.shell.common.ShellExecutor;
+import com.android.wm.shell.common.pip.PipActionIcons;
 import com.android.wm.shell.common.pip.PipUiEventLogger;
 import com.android.wm.shell.common.pip.PipUtils;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
@@ -63,6 +64,9 @@ import java.util.List;
  * Abstract base class for PiP menu views.
  */
 public abstract class PipMenuView extends FrameLayout {
+
+    // DiamaneOS: action icons are never decoded here (PipActionIcons).
+    protected final PipActionIcons mActionIcons = new PipActionIcons();
     private static final String TAG = "PipMenuView";
 
     /** No animation performed during menu hide. */
