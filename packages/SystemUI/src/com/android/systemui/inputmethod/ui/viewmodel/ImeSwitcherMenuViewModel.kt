@@ -164,7 +164,18 @@ constructor(
                     item.imePackageName,
                     item.subtypeIconResId,
                 )
-            val icon = androidIcon.loadDrawable(context)?.asIcon() ?: continue
+            // DiamaneOS: the input method's image files are decoded in the protected VM, never here
+            // (made on an image thread, shown from the next time the menu opens).
+            val icon =
+                de.diamaneos.decode.client.ForeignIcons.loadNoWait(
+                        context,
+                        androidIcon,
+                        context.userId,
+                        item.imePackageName,
+                        de.diamaneos.decode.client.AppIcons.iconPx(context),
+                        null,
+                    )
+                    ?.asIcon() ?: continue
 
             val menuItem = menuItems.getOrNull(req.index) ?: continue
             if (menuItem.imeId == item.imeId && menuItem.subtypeIndex == item.subtypeIndex) {

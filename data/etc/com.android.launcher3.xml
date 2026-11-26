@@ -41,5 +41,7 @@
         <permission name="android.permission.GET_ROLE_HOLDERS"/>
         <permission name="android.permission.OBSERVE_ROLE_HOLDERS"/>
         <permission name="android.permission.READ_WALLPAPER_INTERNAL"/>
+        <!-- DiamaneOS: images of home screen widgets decoded in the protected VM. -->
+        <permission name="de.diamaneos.sanitizer.permission.DECODE"/>
     </privapp-permissions>
 </permissions>

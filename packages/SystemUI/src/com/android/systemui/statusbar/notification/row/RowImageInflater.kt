@@ -28,6 +28,7 @@ import com.android.systemui.notifications.shared.ImageModelProvider.ImageTransfo
 import com.android.systemui.notifications.shared.ImageResult
 import com.android.systemui.notifications.shared.LazyImage
 import com.android.systemui.statusbar.notification.row.RowImageInflater.Companion.newInstance
+import de.diamaneos.decode.client.VmIcons
 
 /**
  * A class used as part of the notification content inflation process to generate image models,
@@ -159,7 +160,11 @@ class RowImageInflaterImpl(private val previousIndex: ImageModelIndex?, val rein
             // TODO: use the sizeClass to load the drawable into a correctly sized bitmap,
             //  and be sure to respect [lazyImage.transform.requiresSoftwareBitmapInput]
             val iconDrawable =
-                icon.toIcon().loadDrawable(context).also { stats.numDrawablesLoaded++ }
+                // DiamaneOS: the icons come from the checked copy (made on an image thread). An icon with another app's
+                // compressed bytes is never decoded here, and nothing waits for the VM on this shared thread: only
+                // what was decoded before.
+                VmIcons.loadDrawableNoWait(icon.toIcon(), context, context.packageName, VM_ICON_MAX_PX)
+                    .also { stats.numDrawablesLoaded++ }
                     ?: return ImageResult.Empty("Icon.loadDrawable() returned null for $icon")
                         .also { stats.numDrawablesNull++ }
             return transform.transformDrawable(iconDrawable)?.let {
@@ -220,3 +225,7 @@ private fun Collection<LazyImage>.firstOrNull(
 ): LazyImage? = firstOrNull {
     it.sizeClass == sizeClass && it.icon == icon && it.transform == transform
 }
+
+// DiamaneOS
+/** Upper bound for icons decoded in the VM, scaled further by each transform. */
+private const val VM_ICON_MAX_PX = 1024
