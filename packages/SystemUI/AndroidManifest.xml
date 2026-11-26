@@ -460,6 +460,10 @@
     <!-- To be able to temporily suppress access notification when it is known that the user requested. -->
     <uses-permission android:name="android.permission.MANAGE_CLIPBOARD_ACCESS_NOTIFICATION"/>
 
+    <!-- DiamaneOS: to bind the decode service (de.diamaneos.sanitizer), which decodes other apps' images in a
+         protected VM. A signature permission: SystemUI shares the platform key with the service. -->
+    <uses-permission android:name="de.diamaneos.sanitizer.permission.DECODE" />
+
     <protected-broadcast android:name="com.android.settingslib.action.REGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settingslib.action.UNREGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settings.flashlight.action.FLASHLIGHT_CHANGED" />

@@ -206,6 +206,7 @@ import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.ArrayUtils;
 import com.android.server.LocalServices;
+import com.android.server.UiThread;
 import com.android.server.autofill.ui.AutofillUiPresenter;
 import com.android.server.autofill.ui.AutofillUiPresenterHelper;
 import com.android.server.autofill.ui.InlineFillUi;
@@ -235,6 +236,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
+
+import de.diamaneos.decode.client.LateImages;
 
 /**
  * A session for a given activity.
@@ -3025,6 +3028,12 @@ final class Session
         mHandler.sendMessage(obtainMessage(Session::removeFromService, this));
     }
 
+    // DiamaneOS: the service's images are made for this session's user (AutoFillUI).
+    @Override
+    public int getImagesUserId() {
+        return userId;
+    }
+
     // AutofillUiPresenter.PresenterCallback
     @Override
     public void onShown(int uiType, int numDatasetsShown) {
@@ -5700,13 +5709,21 @@ final class Session
         final CharSequence serviceLabel;
         final Drawable serviceIcon;
         synchronized (this.mService.mLock) {
+            // DiamaneOS: the service's icon shows at once, its bitmap files fill in once an image thread has
+            // made them in the VM. Nothing is decoded here. A blank one when it cannot be loaded.
+            final ServiceInfo serviceInfo = mService.getServiceInfo();
             final long token = Binder.clearCallingIdentity();
+            Drawable icon = null;
             try {
                 serviceLabel = mService.getServiceLabelLocked();
-                serviceIcon = mService.getServiceIconLocked();
+                icon = serviceInfo == null ? null : LateImages.packageDrawable(
+                        mService.getMaster().getContext(), mService.getServicePackageName(),
+                        mService.getUserId(), serviceInfo.getIconResource(), UiThread.getHandler());
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
+            serviceIcon = icon != null ? icon
+                    : new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT);
         }
         if (serviceLabel == null || serviceIcon == null) {
             wtf(null, "onFillReady(): no service label or icon");
@@ -6010,33 +6027,28 @@ final class Session
     @GuardedBy("mLock")
     private Drawable getServiceIcon(FillResponse response) {
         Drawable serviceIcon = null;
-        // Try to get the custom Icon, if one was passed through FillResponse
-        int iconResourceId = response.getIconResourceId();
-        if (iconResourceId != 0) {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                serviceIcon =
-                        mService.getMaster()
-                                .getContext()
-                                .getPackageManager()
-                                .getDrawable(
-                                        mService.getServicePackageName(), iconResourceId, null);
-            } finally {
-                Binder.restoreCallingIdentity(token);
+        // DiamaneOS: the service's icons show at once without decoding its image files in the system server, and
+        // its bitmap files fill in once an image thread has made them in the VM. Never null: a blank icon when none
+        // can be loaded, so the save UI still shows.
+        final Context context = mService.getMaster().getContext();
+        final String servicePackage = mService.getServicePackageName();
+        long token = Binder.clearCallingIdentity();
+        try {
+            // Try to get the custom Icon, if one was passed through FillResponse
+            serviceIcon = LateImages.packageDrawable(context, servicePackage,
+                    mService.getUserId(), response.getIconResourceId(), UiThread.getHandler());
+            // Custom icon wasn't fetched, use the default service icon instead
+            final ServiceInfo serviceInfo = mService.getServiceInfo();
+            if (serviceIcon == null && serviceInfo != null) {
+                serviceIcon = LateImages.packageDrawable(context, servicePackage,
+                        mService.getUserId(), serviceInfo.getIconResource(), UiThread.getHandler());
             }
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
 
-        // Custom icon wasn't fetched, use the default package icon instead
-        if (serviceIcon == null) {
-            final long token = Binder.clearCallingIdentity();
-            try {
-                serviceIcon = mService.getServiceIconLocked();
-            } finally {
-                Binder.restoreCallingIdentity(token);
-            }
-        }
-
-        return serviceIcon;
+        return serviceIcon != null ? serviceIcon
+                : new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT);
     }
 
     /**
