@@ -7627,4 +7627,9 @@
     <string name="cross_device_trust_title">Cross-Device Trust</string>
     <!-- Summary of CrossDeviceTrustAgentService. [CHAR LIMIT=NONE] -->
     <string name="cross_device_trust_summary">Cross-device trust agent</string>
+
+    <!-- Status of a completed removable-storage format awaiting readback. -->
+    <string name="ext_media_status_formatted_unverified">Formatted, awaiting verification</string>
+    <!-- Status of a format whose writer has stopped and whose result is still uncertain. -->
+    <string name="ext_media_status_format_result_unverified">Format result unverified</string>
 </resources>
