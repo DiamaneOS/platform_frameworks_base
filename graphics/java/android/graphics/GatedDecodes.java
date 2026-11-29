@@ -1302,9 +1302,31 @@ final class GatedDecodes {
         final Matrix matrix = new Matrix();
         if (mirrored) matrix.postScale(-1, 1);
         matrix.postRotate(rotation);
-        final Bitmap turned = GatePixels.transform(frame, 0, 0, frame.getWidth(), frame.getHeight(), matrix, false);
-        DecodeMemory.recycle(frame, turned);
-        return turned;
+        // Drawn in the frame's own colour space: Bitmap.createBitmap would make the turned frame in the one the bitmap
+        // reports after parceling, which converts a custom profile a second time.
+        final RectF bounds = new RectF(0, 0, frame.getWidth(), frame.getHeight());
+        matrix.mapRect(bounds);
+        Bitmap turned = null;
+        boolean complete = false;
+        try {
+            turned = GatePixels.blank(Math.round(bounds.width()), Math.round(bounds.height()),
+                    frame.getConfig() == Bitmap.Config.RGBA_F16 ? Bitmap.Config.RGBA_F16 : Bitmap.Config.ARGB_8888,
+                    frame.hasAlpha(), GateColorSpaces.nativeOf(frame));
+            turned.setDensity(frame.getDensity());
+            final Canvas canvas = new Canvas(turned);
+            try {
+                canvas.translate(-bounds.left, -bounds.top);
+                canvas.concat(matrix);
+                canvas.drawBitmap(frame, 0, 0, null);
+            } finally {
+                GatePixels.releaseCanvas(canvas);
+            }
+            DecodeMemory.recycle(frame, turned);
+            complete = true;
+            return turned;
+        } finally {
+            if (!complete) DecodeMemory.recycle(turned, null);
+        }
     }
 
     // A header that failed: what stock throws when the source itself was missing, else a DecodeException.
