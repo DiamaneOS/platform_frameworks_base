@@ -1667,7 +1667,8 @@ public final class DecodeGate {
             extras.putInt(EXTRA_TOP, top);
             extras.putInt(EXTRA_SAMPLE, sample);
         }
-        extras.putLong(EXTRA_TIME, Math.max(1, Math.min(SERVER_MS, call.end - 500 - SystemClock.uptimeMillis())));
+        final long limit = stream != 0 ? opEnd : call.end - 500;
+        extras.putLong(EXTRA_TIME, Math.max(1, Math.min(SERVER_MS, limit - SystemClock.uptimeMillis())));
         if (stream != 0) {
             extras.putLong(EXTRA_STREAM, stream);
             extras.putLong(EXTRA_OPERATION_TIME, opEnd - SystemClock.uptimeMillis());
