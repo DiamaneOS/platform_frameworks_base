@@ -28,6 +28,7 @@ import de.diamaneos.sanitizer.decode.Thumbnail;
 public final class JpegRowStreams {
     private final class Stream implements IBinder.DeathRecipient {
         final String key;
+        final int forUid; // the app decoded for
         IDecodeService service;
         Thumbnail reply;
         android.graphics.ColorSpace space;
@@ -37,8 +38,9 @@ public final class JpegRowStreams {
         byte[] stripe = new byte[0];
         final byte[][] last = new byte[2][]; // row y at y % 2
 
-        Stream(String key) {
+        Stream(String key, int forUid) {
             this.key = key;
+            this.forUid = forUid;
         }
 
         @Override
@@ -46,6 +48,9 @@ public final class JpegRowStreams {
             close(this);
         }
     }
+
+    /** Streams of one app at once: the one that runs and one that waits for the lane. */
+    static final int PER_APP = 2;
 
     private final java.util.HashMap<String, Stream> mStreams = new java.util.HashMap<>(); // guarded by itself
     private final android.os.Handler mTimers;
@@ -80,7 +85,12 @@ public final class JpegRowStreams {
             final boolean taken;
             synchronized (mStreams) {
                 s = mStreams.get(key);
-                if (s == null && top == 0 && bottom > 0 && fd != null) mStreams.put(key, s = new Stream(key));
+                if (s == null && top == 0 && bottom > 0 && fd != null) {
+                    int ofApp = 0;
+                    for (Stream other : mStreams.values()) if (other.forUid == forUid) ofApp++;
+                    if (ofApp >= PER_APP) throw new VmDecode.UnavailableException("too many row streams of the app");
+                    mStreams.put(key, s = new Stream(key, forUid));
+                }
                 taken = s != null && !s.busy && bottom > 0;
                 if (taken) s.busy = true;
             }
@@ -92,7 +102,11 @@ public final class JpegRowStreams {
             if (s.made == height && s.sourceError < 0) {
                 // The rows end only with the decode's clean end. The handle goes at once, the kept rows stay.
                 final byte[] last = s.service.readStripe(s.reply.handle, s.index);
-                if (last == null || last.length != 1 || (last[0] != 0 && last[0] != 2 && last[0] != 3)) {
+                if (last == null) {
+                    DecodeMemory.recycle(pixels, null);
+                    throw new VmDecode.UnavailableException("row stream ended before its end byte");
+                }
+                if (last.length != 1 || (last[0] != 0 && last[0] != 2 && last[0] != 3)) {
                     DecodeMemory.recycle(pixels, null);
                     throw new VmDecode.RejectedException("row stream did not end cleanly");
                 }
@@ -178,10 +192,17 @@ public final class JpegRowStreams {
             throw new VmDecode.RejectedException("row stream reply breaks the contract");
         }
         s.space = android.graphics.GateColorSpaces.of(t.colorSpace, t.colorDescription);
-        mTimers.postAtTime(() -> close(s), s, SystemClock.uptimeMillis() + Math.max(1,
-                Math.min(DecodeGate.WORKER_MS, extras.getLong(DecodeGate.EXTRA_OPERATION_TIME))));
-        s.client = client;
         client.linkToDeath(s, 0);
+        synchronized (mStreams) {
+            if (!s.closed) {
+                s.client = client;
+                mTimers.postAtTime(() -> close(s), s, SystemClock.uptimeMillis() + Math.max(1,
+                        Math.min(DecodeGate.WORKER_MS, extras.getLong(DecodeGate.EXTRA_OPERATION_TIME))));
+                return;
+            }
+        }
+        client.unlinkToDeath(s, 0); // the stream ended while it started: close did not know this link
+        throw new VmDecode.UnavailableException("the stream ended while it started");
     }
 
     // Rows top to bottom: the two kept rows, then the stripes in order (each checked as the contract checks one, and
@@ -204,7 +225,9 @@ public final class JpegRowStreams {
                         if (y == s.made) {
                             if (s.at == s.stripe.length) {
                                 if (SystemClock.uptimeMillis() >= end) throw new VmDecode.UnavailableException("late");
-                                s.stripe = s.service.readStripe(s.reply.handle, s.index);
+                                final byte[] next = s.service.readStripe(s.reply.handle, s.index);
+                                if (next == null) throw new VmDecode.UnavailableException("no stripe");
+                                s.stripe = next;
                                 final String bad = DecodeChecks.check(s.reply, s.index++, s.stripe);
                                 if (bad != null) throw new VmDecode.RejectedException("row stripe: " + bad);
                                 for (int i = 3; i < s.stripe.length; i += 4) {
