@@ -90,7 +90,7 @@ final class ReplyPixels {
         final long image = (long) width * height * (grey ? 1 : DecodeChecks.bytesPerPixel(t.pixelFormat));
         final long gain = (long) t.gainmapWidth * t.gainmapHeight * 4;
         final boolean straight = (t.pixelFormat & 2) != 0;
-        final int copies = straight || t.rotation != 0 ? 2 : 1; // a turn makes a turned copy of both
+        final int copies = straight || grey || t.rotation != 0 ? 2 : 1; // a turn or the grey bytes make a copy of both
         try (DecodeMemory.Reservation memory = reserve(copies * (image + gain) + 2 * STRIPE_BYTES)) {
             // In the file's colour space, as Android's decode gives it: sRGB or Display P3 (Thumbnail.colorSpace).
             final ColorSpace space = grey ? null

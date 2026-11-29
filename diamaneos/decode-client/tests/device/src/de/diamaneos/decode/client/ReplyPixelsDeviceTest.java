@@ -85,13 +85,19 @@ public class ReplyPixelsDeviceTest {
             thumbnail.gainmapParams = p;
         }
 
+        volatile boolean grey;
+
         @Override
         public byte[] readStripe(long handle, int index) {
             if (index == interruptAt) {
                 Thread.currentThread().interrupt(); // as the caller's give-up does (Future.cancel)
             }
             stripesRead.incrementAndGet();
-            return stripe(thumbnail.width, thumbnail.height, thumbnail.stripeRows, index, false);
+            final byte[] s = stripe(thumbnail.width, thumbnail.height, thumbnail.stripeRows, index, false);
+            if (grey) {
+                for (int i = 0; i < s.length; i += 4) s[i + 1] = s[i + 2] = s[i];
+            }
+            return s;
         }
 
         @Override
@@ -183,6 +189,28 @@ public class ReplyPixelsDeviceTest {
         } catch (VmDecode.RejectedException e) {
             // Refused for good.
         }
+    }
+
+    // 2e-3 L1: a grey gain image is held twice (its ALPHA_8 bitmap and the bytes it is made from): both are reserved.
+    @Test
+    public void aGreyGainImageReservesItsSecondCopy() throws Exception {
+        final Service service = new Service(1024, 1024, 64); // 1 MiB of grey pixels
+        service.grey = true;
+        service.thumbnail.gainmapOnly = true;
+        service.thumbnail.gainmapMono = true;
+        DecodeMemory.setMaxForTest(2L << 20 | 256 << 10); // room for one copy and the stripes, not for two
+        try {
+            ReplyPixels.thumbnail(service, service.thumbnail, 1024, 1024, false, true);
+            fail("reserved one copy of two");
+        } catch (VmDecode.UnavailableException e) {
+            assertTrue("no room now: " + e.getMessage(), e.isNoRoom());
+        } catch (VmDecode.RejectedException e) {
+            // Too large ever is also a refusal to take the second copy.
+        }
+        DecodeMemory.setMaxForTest(4L << 20);
+        final Bitmap grey = ReplyPixels.thumbnail(service, service.thumbnail, 1024, 1024, false, true).bitmap;
+        assertNotNull(grey);
+        DecodeMemory.recycle(grey, null);
     }
 
     @Test
