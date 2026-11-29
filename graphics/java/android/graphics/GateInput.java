@@ -163,8 +163,10 @@ final class GateInput {
         private final byte[] buffer;
         private final byte[] head;
         private final GatePngFrame png = new GatePngFrame();
+        /** What the decode service reads of a probe's input (IDecodeService.MAX_PROBE_BYTES): more is never looked at. */
+        static final long PROBE_LIMIT = 1 << 20;
         private int total;
-        private boolean ended;
+        private boolean ended, limited;
         private long nextProbe = 8;
 
         HeaderStream(InputStream input) throws DecodeGate.Failure {
@@ -184,7 +186,7 @@ final class GateInput {
 
         /** Reads one bounded piece, never a later piece after a header has been returned. */
         boolean next() throws DecodeGate.Failure {
-            if (ended || png.complete()) return false;
+            if (ended || limited || png.complete()) return false;
             final int limit = png.recognized() ? png.readLimit(buffer.length)
                     : (int) Math.min(png.readLimit(buffer.length), nextProbe - total);
             int count = 0;
@@ -220,7 +222,18 @@ final class GateInput {
         boolean canProbe() {
             if (png.recognized()) return png.headerReady();
             if (!ended && total < nextProbe) return false;
-            nextProbe = Math.max((long) total + 1, nextProbe * 2);
+            if (total >= PROBE_LIMIT) limited = true; // the service reads no more than this: the last probe is this one
+            nextProbe = Math.max((long) total + 1, Math.min(nextProbe * 2, PROBE_LIMIT));
+            return true;
+        }
+
+        /**
+         * A GIF's header from a prefix that is not all of what the service reads: the header of its second frame may
+         * lie beyond it, so the answer "one frame" is not final. The next probe comes at the limit or the stream's end.
+         */
+        boolean mayAnimateLater(DecodeGate.Info info) {
+            if (info.animated || ended || total >= PROBE_LIMIT || !"image/gif".equals(info.mimeType)) return false;
+            nextProbe = PROBE_LIMIT;
             return true;
         }
 
@@ -236,6 +249,7 @@ final class GateInput {
         /** The listener has returned, so the rest may now be read for the pixel operation. */
         DecodeGate.Bytes finish() throws DecodeGate.Failure {
             nextProbe = Long.MAX_VALUE;
+            limited = false;
             while (next()) { }
             if (total == 0) throw DecodeGate.failed(true, "no bytes");
             final DecodeGate.Bytes bytes = done(out, java.util.Arrays.copyOf(head, Math.min(total, head.length)),

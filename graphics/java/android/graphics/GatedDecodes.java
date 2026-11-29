@@ -740,6 +740,9 @@ final class GatedDecodes {
         }
         GateInput.HeaderStream stream = null;
         DecodeGate.Bytes prefix = null;
+        // A GIF's header from a prefix, kept while the stream is read on for its second frame's header.
+        DecodeGate.Bytes kept = null;
+        DecodeGate.Info keptInfo = null;
         try {
             DecodeGate.mayAsk();
             stream = new GateInput.HeaderStream(in);
@@ -762,17 +765,33 @@ final class GatedDecodes {
                 } finally {
                     op.headerPrefix = false;
                 }
+                if (kept != null) kept.close();
+                kept = null;
+                if (stream.mayAnimateLater(info)) {
+                    kept = prefix;
+                    keptInfo = info;
+                    prefix = null;
+                    continue;
+                }
                 final Header header = new Header(op, prefix, info);
+                header.stream = stream;
+                return header;
+            }
+            if (kept != null) {
+                final Header header = new Header(op, kept, keptInfo);
+                kept = null;
                 header.stream = stream;
                 return header;
             }
             throw last != null ? last : DecodeGate.failed(true, "no image header");
         } catch (DecodeGate.Failure e) {
+            if (kept != null) kept.close();
             if (prefix != null) prefix.close();
             if (stream != null) stream.close();
             op.close();
             throw headerException(e, source);
         } catch (RuntimeException | Error e) {
+            if (kept != null) kept.close();
             if (prefix != null) prefix.close();
             if (stream != null) stream.close();
             op.close();
