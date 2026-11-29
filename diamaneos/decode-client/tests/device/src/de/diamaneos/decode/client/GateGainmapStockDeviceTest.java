@@ -88,6 +88,23 @@ public class GateGainmapStockDeviceTest {
         assertEquals(result[0], result[1]);
     }
 
+    // 2e-3 H2: BitmapFactory keeps the gain map when the base goes to RGB_565 or RGBA_F16, as stock does.
+    @Test public void gainmapSurvivesAnotherPreferredConfigAsStock() throws Exception {
+        final byte[] bytes = hdr(640, 480, 320, 240, false);
+        for (Bitmap.Config config : new Bitmap.Config[] {Bitmap.Config.RGB_565, Bitmap.Config.RGBA_F16}) {
+            final String[] result = new String[2];
+            for (int i = 0; i < result.length; i++) {
+                DecodeGate.setForcedForTest(i == 1);
+                final BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inPreferredConfig = config;
+                final Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                assertNotNull((i == 1 ? "gated " : "stock ") + config + " decode refused", bitmap);
+                result[i] = bitmap.getConfig() + " " + describe(bitmap);
+            }
+            assertEquals(config.toString(), result[0], result[1]);
+        }
+    }
+
     private static void compareAll(byte[] bytes, int width, int height) throws Exception {
         assertEquals("BitmapFactory", describe(factory(bytes, false)), describe(factory(bytes, true)));
         final int[] allocators = {ImageDecoder.ALLOCATOR_SOFTWARE, ImageDecoder.ALLOCATOR_DEFAULT,

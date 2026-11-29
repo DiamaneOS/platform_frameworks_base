@@ -104,7 +104,17 @@ final class GatePixels {
 
     /** A software copy in another configuration that keeps the source's native colour space (Bitmap.copy). */
     static Bitmap sameColour(Bitmap source, Bitmap.Config config) throws DecodeGate.Failure {
-        return make((long) source.getWidth() * source.getHeight() * bpp(config), () -> source.copy(config, true));
+        // The gain map is left out of the copy (Bitmap.copy would make a converted copy of it): the caller attaches the
+        // source's own, so only the base is reserved.
+        return make((long) source.getWidth() * source.getHeight() * bpp(config), () -> {
+            final Gainmap gain = source.getGainmap();
+            source.setGainmap(null);
+            try {
+                return source.copy(config, true);
+            } finally {
+                source.setGainmap(gain);
+            }
+        });
     }
 
     static Bitmap shared(Bitmap source) throws DecodeGate.Failure {
