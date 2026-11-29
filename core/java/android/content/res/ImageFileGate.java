@@ -16,6 +16,7 @@
 
 package android.content.res;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.drawable.Drawable;
@@ -31,9 +32,8 @@ import java.io.InputStream;
  *
  * <p>Only files are affected. XML (layouts, vectors, selectors, layer lists) is parsed as usual, and the bitmap files
  * an XML drawable names go through the gate again.
- *
- * @hide
  */
+@Hide
 public interface ImageFileGate {
     /**
      * True when image files of the APK at {@code apkPath} may be decoded here: the verified system image. False for
@@ -84,6 +84,11 @@ public interface ImageFileGate {
      */
     @Nullable
     Resources resourcesFor(@NonNull String packageName);
+
+    /** DiamaneOS: the effective user of this load, including a scoped cross-profile icon load. */
+    default long cacheScope() {
+        return -1;
+    }
 
     /**
      * DiamaneOS: a mark of the calling thread's loads, taken before a drawable of a gated APK is loaded. When

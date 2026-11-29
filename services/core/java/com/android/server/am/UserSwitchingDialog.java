@@ -103,6 +103,15 @@ class UserSwitchingDialog extends BaseUserSwitchingDialog {
         return bmpRounded;
     }
 
+    // DiamaneOS: the picture's answer is in (GateRefill): shown, if the dialog still is.
+    @Override
+    protected void reloadIcon() {
+        final ImageView imageView = findViewById(R.id.icon);
+        if (imageView != null && isShowing()) {
+            imageView.setImageBitmap(getUserIconRounded());
+        }
+    }
+
     @Override
     public void show(@NonNull Runnable onShown) {
         if (DEBUG) Slog.d(TAG, "show called");
