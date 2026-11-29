@@ -111,6 +111,25 @@ public final class VmDecodeProvider extends ContentProvider {
     // A probe of these formats also reads the turn from a decode of at most this many pixels a side.
     private static final int TURN_PROBE_SIDE = 16;
 
+    /**
+     * The bytes of one file that the requests of one app hold: counted and reserved once however many requests of that
+     * app wait or run on it (they share one descriptor's pages), and given back with the last of them.
+     */
+    private static final class Hold {
+        final String key;
+        final long bytes;
+        final android.graphics.DecodeMemory.Reservation memory;
+        int refs; // guarded by mLock
+
+        Hold(String key, long bytes, android.graphics.DecodeMemory.Reservation memory) {
+            this.key = key;
+            this.bytes = bytes;
+            this.memory = memory;
+        }
+    }
+
+    private final java.util.HashMap<String, Hold> mHolds = new java.util.HashMap<>(); // guarded by mLock
+
     /** One request: where it waits, what it runs, and the bytes its descriptor holds (reserved until it ends). */
     private static final class Task {
         final String app;
@@ -123,8 +142,9 @@ public final class VmDecodeProvider extends ContentProvider {
         boolean admitted;
         String rows; // a row stream's binding (JpegRowStreams.key): its charge goes back when the stream ends
         boolean refusedForever;
-        long bytes;
-        android.graphics.DecodeMemory.Reservation memory;
+        String file; // the descriptor's file (device and inode), null when it names none: what requests of it share
+        Hold hold; // the bytes and memory its descriptor holds, shared with the other requests of the same file
+        android.graphics.DecodeMemory.Reservation toClose; // memory its end gave back, closed outside the lock
 
         Task(String app, String origin, ParcelFileDescriptor fd, long end, Runnable work, IRemoteCallback callback) {
             this.app = app;
@@ -526,6 +546,7 @@ public final class VmDecodeProvider extends ContentProvider {
                 ? () -> deliver(callback, mRows.take(getContext(), fd, rows, lane, ownerUser, forUid, extras, end, binder))
                 : () -> run(method, fd, lane, ownerUser, forUid, width, height, left, top, sample, end, callback), callback);
         task.rows = rows;
+        task.file = fileKey(fd);
         final String full = enqueue(task, bytes);
         if (full != null) {
             closeQuietly(fd);
@@ -567,24 +588,46 @@ public final class VmDecodeProvider extends ContentProvider {
         }
     }
 
+    // The sealed memory file a descriptor is (device and inode): requests of one app on one file share its bytes.
+    private static String fileKey(ParcelFileDescriptor fd) {
+        try {
+            final android.system.StructStat st = Os.fstat(fd.getFileDescriptor());
+            return st.st_dev + ":" + st.st_ino;
+        } catch (ErrnoException e) {
+            return null;
+        }
+    }
+
     // Puts {@code task} holding {@code bytes} in its lanes and starts what may run: null, or why it was not taken.
     private String enqueue(Task task, long bytes) {
-        final android.graphics.DecodeMemory.Reservation memory;
-        try {
-            memory = android.graphics.DecodeMemory.reserve(bytes);
-        } catch (android.graphics.DecodeMemory.NoRoomException e) {
-            task.refusedForever = !e.later;
-            return e.later ? "no room for the image's bytes now" : "the input cannot fit in this process";
+        android.graphics.DecodeMemory.Reservation memory = null;
+        // Another request of this app on the same file holds its bytes already: this one holds them with it.
+        Hold shared = null;
+        synchronized (mLock) {
+            if (task.file != null) {
+                shared = mHolds.get(task.app + '|' + task.file);
+                if (shared != null) shared.refs++;
+            }
         }
+        if (shared == null) {
+            try {
+                memory = android.graphics.DecodeMemory.reserve(bytes);
+            } catch (android.graphics.DecodeMemory.NoRoomException e) {
+                task.refusedForever = !e.later;
+                return e.later ? "no room for the image's bytes now" : "the input cannot fit in this process";
+            }
+        }
+        boolean taken = false;
         try {
-            final String refused = enqueueLocked(task, bytes, memory);
+            final String refused = enqueueLocked(task, bytes, memory, shared);
+            taken = refused == null;
             if (refused == null) {
                 // The task is the timer's token: done() takes the timer back, so it keeps no callback after the end.
                 if (!com.android.internal.os.BackgroundThread.getHandler().postAtTime(() -> {
                     if (withdraw(task)) {
                         task.work = null;
                         try { closeQuietly(task.fd); } finally {
-                            try { task.memory.close(); } finally {
+                            try { closeMemory(task); } finally {
                                 deliver(task.callback, refusal("out of time in the queue"));
                             }
                         }
@@ -600,8 +643,37 @@ public final class VmDecodeProvider extends ContentProvider {
             withdraw(task);
             throw e;
         } finally {
-            if (!task.admitted) memory.close();
+            if (taken) {
+                closeMemory(task); // withdrawn right after it was taken: the hold's memory is given back
+            } else {
+                if (memory != null) memory.close();
+                if (shared != null) {
+                    final android.graphics.DecodeMemory.Reservation back;
+                    synchronized (mLock) {
+                        back = shared.refs > 0 && --shared.refs == 0 ? dropHold(shared) : null;
+                    }
+                    if (back != null) back.close();
+                }
+            }
         }
+    }
+
+    // With mLock held: the last request of a file's hold is gone, its bytes are given back. The memory to close.
+    private android.graphics.DecodeMemory.Reservation dropHold(Hold hold) {
+        mHolds.remove(hold.key);
+        final String app = hold.key.substring(0, hold.key.indexOf('|'));
+        final Lane lane = mApps.get(app);
+        if (lane != null) lane.bytes -= hold.bytes;
+        mBytes -= hold.bytes;
+        return hold.memory;
+    }
+
+    // With mLock held: the request lets go of its hold. The memory to close (outside the lock) when it was the last.
+    private android.graphics.DecodeMemory.Reservation unhold(Task task) {
+        final Hold hold = task.hold;
+        if (hold == null) return null;
+        task.hold = null;
+        return --hold.refs == 0 ? dropHold(hold) : null;
     }
 
     private boolean withdraw(Task task) {
@@ -612,9 +684,8 @@ public final class VmDecodeProvider extends ContentProvider {
             task.dispatch.compareAndSet(0, 2);
             origin.held--;
             app.held--;
-            app.bytes -= task.bytes;
             mHeld--;
-            mBytes -= task.bytes;
+            give(task, unhold(task));
             task.admitted = false;
             if (task.rows != null) mRowTasks.remove(task.rows, task);
             pruneLocked(app);
@@ -650,7 +721,9 @@ public final class VmDecodeProvider extends ContentProvider {
         }
     }
 
-    private String enqueueLocked(Task task, long bytes, android.graphics.DecodeMemory.Reservation memory) {
+    // A request of a file its app holds already (shared) is not charged its bytes again.
+    private String enqueueLocked(Task task, long bytes, android.graphics.DecodeMemory.Reservation memory,
+            Hold shared) {
         synchronized (mLock) {
             final Lane previous = mApps.get(task.app);
             Lane origin = previous == null ? null : previous.origins.get(task.origin);
@@ -658,7 +731,8 @@ public final class VmDecodeProvider extends ContentProvider {
             if ((previous != null && previous.held >= APP_MAX) || (origin != null && origin.held >= ORIGIN_MAX)) {
                 return "too many images of " + task.app + " waiting";
             }
-            if (bytes > TOTAL_BYTES - mBytes || bytes > APP_BYTES - (previous != null ? previous.bytes : 0)) {
+            if (shared == null
+                    && (bytes > TOTAL_BYTES - mBytes || bytes > APP_BYTES - (previous != null ? previous.bytes : 0))) {
                 return "too many bytes of images waiting";
             }
             final Lane app = new Lane();
@@ -678,11 +752,16 @@ public final class VmDecodeProvider extends ContentProvider {
             origin.queue.add(task);
             origin.held++;
             app.held++;
-            app.bytes += bytes;
             mHeld++;
-            mBytes += bytes;
-            task.bytes = bytes;
-            task.memory = memory;
+            if (shared != null) {
+                task.hold = shared; // its reference was taken in enqueue
+            } else {
+                app.bytes += bytes;
+                mBytes += bytes;
+                task.hold = new Hold(task.app + '|' + task.file, bytes, memory);
+                task.hold.refs = 1;
+                if (task.file != null) mHolds.put(task.hold.key, task.hold);
+            }
             task.admitted = true;
             if (task.rows != null) mRowTasks.put(task.rows, task);
             mApps = apps;
@@ -782,12 +861,12 @@ public final class VmDecodeProvider extends ContentProvider {
                 final Lane app = mApps.get(task.app);
                 final Lane origin = app == null ? null : app.origins.get(task.origin);
                 if (origin != null) { origin.running--; origin.held--; }
-                if (app != null) { app.running--; app.held--; app.bytes -= task.bytes; }
-                mBytes -= task.bytes;
+                if (app != null) { app.running--; app.held--; }
+                give(task, unhold(task));
                 if (app != null) pruneLocked(app);
             }
         } finally {
-            if (task.memory != null) task.memory.close();
+            closeMemory(task);
         }
         if (again) {
             try { pump(); } catch (OutOfMemoryError ignored) { }
@@ -800,12 +879,7 @@ public final class VmDecodeProvider extends ContentProvider {
         final Task task;
         synchronized (mLock) {
             task = mRowTasks.remove(key);
-            if (task != null) {
-                final Lane app = mApps.get(task.app);
-                if (app != null) app.bytes -= task.bytes;
-                mBytes -= task.bytes;
-                task.bytes = 0;
-            }
+            if (task != null) give(task, unhold(task));
         }
         if (task == null) return;
         if (withdraw(task)) {
@@ -813,7 +887,25 @@ public final class VmDecodeProvider extends ContentProvider {
             closeQuietly(task.fd);
             deliver(task.callback, refusal("row stream ended"));
         }
-        task.memory.close();
+        closeMemory(task);
+    }
+
+    private static void give(Task task, android.graphics.DecodeMemory.Reservation memory) {
+        if (memory != null) {
+            synchronized (task) {
+                task.toClose = memory;
+            }
+        }
+    }
+
+    // The memory its end gave back, once: the last request of a file's hold closes it.
+    private static void closeMemory(Task task) {
+        final android.graphics.DecodeMemory.Reservation memory;
+        synchronized (task) {
+            memory = task.toClose;
+            task.toClose = null;
+        }
+        if (memory != null) memory.close();
     }
 
     private void run(String method, ParcelFileDescriptor fd, String lane, int ownerUser, int forUid, int width,
