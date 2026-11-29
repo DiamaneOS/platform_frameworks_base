@@ -55,6 +55,14 @@ public class GateCustomColourDeviceTest {
     @Test public void singularCustomMetadataStopsBeforeHeader() throws Exception {
         float[] values=description();System.arraycopy(values,3,values,0,3);reject(values);
     }
+    // ColorSpace.Rgb divides by zero for these: two primaries of one X:Y ratio, one on the x axis. The header refuses
+    // the image instead of throwing at the caller.
+    @Test public void unbuildableCustomMetadataStopsBeforeHeader() throws Exception {
+        float[][] matrices={{1,1,0,2,2,1,0,1,1},{1,0,0,0,1,0,0.1f,0,1}};
+        for(float[] matrix:matrices) {
+            float[] values=description();System.arraycopy(matrix,0,values,0,9);reject(values);
+        }
+    }
     private static void compare(int variant,int operation) throws Exception {
         ExecutorService executor=Executors.newSingleThreadExecutor();
         try {

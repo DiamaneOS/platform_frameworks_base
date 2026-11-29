@@ -26,12 +26,26 @@ public final class GateColorSpaces {
         final double a=p[9], c=p[11], d=p[12], g=p[15];
         return d >= 0 && d <= 1.00000011920928955078125 && a >= 0 && c >= 0 && g >= 0
                 && !(d == 0 && (a == 0 || g == 0)) && !(d >= 1 && c == 0)
-                && !((a == 0 || g == 0) && c == 0) && p[9]*p[12]+p[10] >= 0;
+                && !((a == 0 || g == 0) && c == 0) && p[9]*p[12]+p[10] >= 0 && buildable(p);
+    }
+
+    // ColorSpace.Rgb divides by zero for a matrix it cannot make a space of (two primaries of one X:Y ratio, one on the
+    // x axis): such a description is no description, never an exception at the caller.
+    private static boolean buildable(float[] description) {
+        try {
+            build(description);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     public static ColorSpace of(int value, float[] description) {
         if (!isValid(value, description)) throw new IllegalArgumentException("unchecked colour description");
-        if (value != 8) return of(value);
+        return value != 8 ? of(value) : build(description);
+    }
+
+    private static ColorSpace build(float[] description) {
         final float[] xyz = java.util.Arrays.copyOf(description, 9);
         final ColorSpace.Rgb.TransferParameters transfer = new ColorSpace.Rgb.TransferParameters(
                 description[9], description[10], description[11], description[12], description[13], description[14], description[15]);
