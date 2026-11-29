@@ -175,10 +175,12 @@ public final class CleanImageProvider extends ContentProvider {
                     extras.getString(CleanCopyClient.EXTRA_APK), extras.getString(CleanCopyClient.EXTRA_FILE),
                     extras.getInt(CleanCopyClient.EXTRA_DENSITY), extras.getInt(CleanCopyClient.EXTRA_WIDTH),
                     extras.getInt(CleanCopyClient.EXTRA_HEIGHT), user)) {
+                final boolean urgent = extras.getBoolean(CleanCopyClient.EXTRA_URGENT, true);
                 maker.request(extras.getString(CleanCopyClient.EXTRA_APK),
                         extras.getString(CleanCopyClient.EXTRA_FILE), extras.getInt(CleanCopyClient.EXTRA_DENSITY),
                         extras.getInt(CleanCopyClient.EXTRA_WIDTH), extras.getInt(CleanCopyClient.EXTRA_HEIGHT),
-                        extras.getString(CleanCopyClient.EXTRA_RESOURCE), user, true, 0);
+                        extras.getString(CleanCopyClient.EXTRA_RESOURCE), user, urgent,
+                        urgent ? 0 : maker.nextStamp());
             }
         } else if (CleanCopyClient.METHOD_FALLBACK.equals(method)) {
             final Bundle reply = new Bundle();

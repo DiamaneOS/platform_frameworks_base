@@ -520,9 +520,9 @@ public final class AppIcons {
             final AppResourceImages gate = new AppResourceImages(context, owner, userId,
                     new ImageBudget(0, 0, 0), Math.max(1, Math.min(metrics.widthPixels, metrics.heightPixels)),
                     Math.max(1, (int) (PICTURE_DP * metrics.density)), false);
-            // Clean copies the system server made ahead of time (or after the first miss) are read at once, and a
-            // miss asks it to make one: the next showing is instant.
-            gate.setStore(sStore != null ? sStore : CleanImages.get(context));
+            // Clean copies the system server made ahead of time are read at once, and a miss asks for one in the
+            // background so export-domain copies never preempt SystemUI's shared notification decodes.
+            gate.setStore(sStore != null ? sStore : CleanImages.background(context));
             final Context app = VmImageContext.wrap(
                     context.createApplicationContext(ai, Context.CONTEXT_RESTRICTED), gate);
             final Gated made = new Gated(key, configKey, ai.sourceDir, gate, app.getResources());

@@ -79,4 +79,9 @@ public class AppIconsStoreDeviceTest {
         assertNull(shown);
         assertFalse("the missing copy was not asked for", copies.missed.isEmpty());
     }
+
+    @Test public void backgroundStoreDoesNotAskUrgently() {
+        assertTrue("urgent store asks urgently", CleanImages.get(mContext).isUrgent());
+        assertFalse("background store stays out of the urgent lane", CleanImages.background(mContext).isUrgent());
+    }
 }

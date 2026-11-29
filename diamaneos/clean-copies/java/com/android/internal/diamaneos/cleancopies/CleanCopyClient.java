@@ -85,6 +85,8 @@ public final class CleanCopyClient {
     public static final String EXTRA_WIDTH = "width";
     public static final String EXTRA_HEIGHT = "height";
     public static final String EXTRA_USER = "user";
+    /** Whether the caller waits for the copy now (true by default), or only wants it warmed in the background. */
+    public static final String EXTRA_URGENT = "urgent";
     public static final String EXTRA_KEYS = "keys";
     /** In a status reply: how many of the keys have no copy and were not refused by the VM. */
     public static final String EXTRA_OPEN = "open";
@@ -364,18 +366,29 @@ public final class CleanCopyClient {
      */
     public static void request(Context context, String key, String apkPath, String file, int density,
             int maxWidth, int maxHeight, String resourceName, int userId) {
+        request(context, key, apkPath, file, density, maxWidth, maxHeight, resourceName, userId, true);
+    }
+
+    /**
+     * {@link #request} with {@code urgent}: true when the caller waits for the copy, false when it already decodes
+     * the image itself and only asks the system server to keep a clean copy for later starts when the VM is idle.
+     */
+    public static void request(Context context, String key, String apkPath, String file, int density,
+            int maxWidth, int maxHeight, String resourceName, int userId, boolean urgent) {
         if (key == null || apkPath == null || file == null) {
             return;
         }
+        final String askedKey = (urgent ? "u:" : "b:") + key;
         final long now = SystemClock.elapsedRealtime();
         synchronized (sAsked) {
-            final Long asked = sAsked.get(key);
+            final Long asked = sAsked.get(askedKey);
             if (asked != null && now - asked < ASK_AGAIN_MS) {
                 return;
             }
-            sAsked.put(key, now);
+            sAsked.put(askedKey, now);
         }
         final Bundle extras = request(apkPath, file, density, maxWidth, maxHeight, resourceName, userId);
+        extras.putBoolean(EXTRA_URGENT, urgent);
         final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         handler().post(() -> call(app, METHOD_REQUEST, extras));
     }
