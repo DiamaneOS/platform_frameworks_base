@@ -288,6 +288,74 @@ public class GateStraightDeviceTest {
         }
     }
 
+    // 2e-3 M6: ALLOCATOR_SHARED_MEMORY with straight pixels returns the ashmem-backed bitmap stock does.
+    @Test public void sharedMemoryStraightPixelsAreSharedAsStock() throws Exception {
+        final byte[] png = png(false);
+        final boolean[] shared = new boolean[2];
+        for (int i = 0; i < 2; i++) {
+            DecodeGate.setForcedForTest(i == 1);
+            DecodeGate.resetForTest();
+            final Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(png)),
+                    (decoder, info, source) -> {
+                        decoder.setUnpremultipliedRequired(true);
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SHARED_MEMORY);
+                    });
+            try {
+                assertFalse(bitmap.isPremultiplied());
+                shared[i] = bitmap.asShared() == bitmap;
+            } finally {
+                bitmap.recycle();
+            }
+        }
+        assertTrue("stock gives a shared bitmap", shared[0]);
+        assertEquals("the gate gives a shared bitmap too", shared[0], shared[1]);
+    }
+
+    // 2e-3 M5: BitmapFactory and BitmapRegionDecoder keep the colour of transparent 8-bit pixels with
+    // inPremultiplied false, as stock does.
+    @Test public void bitmapFactoryStraightEightBitMatchesStock() throws Exception {
+        final byte[] png = png(false);
+        final ByteBuffer[] read = new ByteBuffer[2];
+        for (int i = 0; i < 2; i++) {
+            DecodeGate.setForcedForTest(i == 1);
+            DecodeGate.resetForTest();
+            final BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPremultiplied = false;
+            final Bitmap bitmap = BitmapFactory.decodeByteArray(png, 0, png.length, options);
+            assertNotNull(bitmap);
+            try {
+                assertFalse(bitmap.isPremultiplied());
+                read[i] = pixels(bitmap);
+            } finally {
+                bitmap.recycle();
+            }
+        }
+        assertEquals(read[0], read[1]);
+    }
+
+    @Test public void regionDecoderStraightEightBitMatchesStock() throws Exception {
+        final byte[] png = png(false);
+        final ByteBuffer[] read = new ByteBuffer[2];
+        for (int i = 0; i < 2; i++) {
+            DecodeGate.setForcedForTest(i == 1);
+            DecodeGate.resetForTest();
+            final android.graphics.BitmapRegionDecoder region =
+                    android.graphics.BitmapRegionDecoder.newInstance(png, 0, png.length, false);
+            final BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPremultiplied = false;
+            final Bitmap bitmap = region.decodeRegion(new Rect(8, 4, 40, 20), options);
+            region.recycle();
+            assertNotNull(bitmap);
+            try {
+                assertFalse(bitmap.isPremultiplied());
+                read[i] = pixels(bitmap);
+            } finally {
+                bitmap.recycle();
+            }
+        }
+        assertEquals(read[0], read[1]);
+    }
+
     private static Bitmap decode(byte[] png, boolean crop, boolean conserve, boolean extended, boolean hardware)
             throws Exception {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(png)),

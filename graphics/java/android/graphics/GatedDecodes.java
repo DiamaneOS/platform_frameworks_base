@@ -199,7 +199,7 @@ final class GatedDecodes {
         Bitmap bitmap = null;
         Bitmap result = null;
         try {
-            if (wide && opts != null && !opts.inPremultiplied && (info.hasAlpha || packedAvif)) {
+            if (opts != null && !opts.inPremultiplied && (info.hasAlpha || packedAvif)) {
                 bitmap = GateFactoryStraight.decode(new Header(op, bytes, info, true), storedSample,
                         packedAvif ? Math.max(1, Math.round(info.width * (1.0f / storedSample))) : codecSampled(info.mimeType, info.width, storedSample),
                         packedAvif ? Math.max(1, Math.round(info.height * (1.0f / storedSample))) : codecSampled(info.mimeType, info.height, storedSample), width, height,
@@ -1445,8 +1445,13 @@ final class GatedDecodes {
                 }
                 op.checkFit(mBytes.reserved() + peakBytes((long) roundedUp(r.width(), vmSample) * roundedUp(r.height(), vmSample),
                         (long) outWidth * outHeight, finalBytesPerPixel(opts)));
-                Bitmap bitmap = exactly(stored(op, mBytes, r.left, r.top, r.width(), r.height(), vmSample), partW,
-                        partH);
+                // Straight pixels asked for: the VM's straight region, as the codec's own, when it is exactly the part.
+                Bitmap bitmap = opts != null && !opts.inPremultiplied && mEncodedAlpha && !partly
+                        ? straightRegion(op, r, vmSample, partW, partH) : null;
+                final boolean straight = bitmap != null;
+                if (!straight) {
+                    bitmap = exactly(stored(op, mBytes, r.left, r.top, r.width(), r.height(), vmSample), partW, partH);
+                }
                 if (partly) {
                     // The rect starts outside the image: its part in the image placed where it is, the rest
                     // transparent.
@@ -1459,7 +1464,7 @@ final class GatedDecodes {
                     bitmap = all;
                 }
                 markOpaque(bitmap, mMimeType, mEncodedAlpha || partly);
-                if (opts != null && !opts.inPremultiplied) {
+                if (!straight && opts != null && !opts.inPremultiplied) {
                     bitmap = unpremultiplied(bitmap);
                 }
                 bitmap = configured(bitmap, opts, mBytes);
@@ -1476,6 +1481,19 @@ final class GatedDecodes {
             } catch (DecodeGate.Failure e) {
                 return null;
             }
+        }
+
+        // The VM's straight 8-bit region of {@code r}, or null when it is not the part's size (the premultiplied route
+        // then makes the part).
+        private Bitmap straightRegion(DecodeGate.Op op, Rect r, int vmSample, int partW, int partH)
+                throws DecodeGate.Failure {
+            final Bitmap region = DecodeGate.region(op, mBytes, r.left, r.top, r.width(), r.height(), vmSample, 2);
+            if (region.getWidth() != partW || region.getHeight() != partH
+                    || region.getConfig() != Bitmap.Config.ARGB_8888 || region.isPremultiplied()) {
+                DecodeMemory.recycle(region, null);
+                return null;
+            }
+            return region;
         }
 
         synchronized void recycle() {
