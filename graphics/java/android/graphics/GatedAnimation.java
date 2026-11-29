@@ -261,6 +261,8 @@ public final class GatedAnimation extends AnimatedImageDrawable {
                         mNextAt = now + duration();
                         // As stock SkAnimatedImage: the last repetition ends as its last frame is shown.
                         if (next == count - 1 && mRepeatCount >= 0 && mPlayed >= mRepeatCount) finish();
+                    } else if (mRepeatCount >= 0 && mWindows.ended()) {
+                        finish(); // no later window will come: a finite animation ends here
                     } else {
                         // Not decoded yet (or refused): the last frame stays until its window is here.
                         mWaiting = true;
@@ -379,8 +381,7 @@ public final class GatedAnimation extends AnimatedImageDrawable {
         if (callback == null) return;
         if (mCallbackHandler == null) {
             final Looper looper = Looper.myLooper();
-            if (looper == null) throw new IllegalStateException("animation callbacks require a Looper");
-            mCallbackHandler = new Handler(looper);
+            mCallbackHandler = new Handler(looper != null ? looper : Looper.getMainLooper());
         }
         if (!mCallbacks.contains(callback)) mCallbacks.add(callback);
     }

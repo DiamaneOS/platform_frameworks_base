@@ -247,6 +247,15 @@ public class GateAnimationWindowsDeviceTest {
     }
 
     @Test public void refusedWindowKeepsTheLastFrame() throws Exception {
+        refusedWindow(false);
+    }
+
+    // 2e-3 L4: a finite animation whose later window is refused ends there, its end callback called.
+    @Test public void refusedWindowEndsAFiniteAnimation() throws Exception {
+        refusedWindow(true);
+    }
+
+    private void refusedWindow(boolean finite) throws Exception {
         // A fake VM: 4 frames of 1500 x 1500 (one a window, each above the window budget), the second window claims
         // another frame count.
         final int side = 1500;
@@ -298,12 +307,28 @@ public class GateAnimationWindowsDeviceTest {
         frame(gated, 0);
         final Bitmap target = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888);
         gated.setBounds(0, 0, 10, 10);
+        final AtomicInteger ends = new AtomicInteger();
+        if (finite) {
+            ((AnimatedImageDrawable) gated).setRepeatCount(1);
+            ((AnimatedImageDrawable) gated).registerAnimationCallback(new Animatable2.AnimationCallback() {
+                @Override public void onAnimationEnd(Drawable drawable) {
+                    ends.incrementAndGet();
+                }
+            });
+        }
         ((AnimatedImageDrawable) gated).start();
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 12; i++) {
             gated.draw(new Canvas(target));
             SystemClock.sleep(30);
         }
         assertEquals(Color.RED, target.getPixel(5, 5));
+        if (finite) {
+            for (long end = SystemClock.uptimeMillis() + 2000; ends.get() == 0 && SystemClock.uptimeMillis() < end; ) {
+                gated.draw(new Canvas(target));
+                SystemClock.sleep(20);
+            }
+            assertEquals("the finite animation ended", 1, ends.get());
+        }
         ((AnimatedImageDrawable) gated).stop();
         target.recycle();
     }
