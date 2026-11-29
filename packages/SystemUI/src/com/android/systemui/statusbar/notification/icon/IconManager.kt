@@ -111,6 +111,7 @@ constructor(
         object : NotifCollectionListener {
             override fun onEntryInit(entry: NotificationEntry) {
                 entry.addOnSensitivityChangedListener(sensitivityListener)
+                appIcons.start(entry) // DiamaneOS: app images made before the row is inflated
             }
 
             override fun onEntryCleanUp(entry: NotificationEntry) {

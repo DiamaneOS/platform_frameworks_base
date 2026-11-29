@@ -546,6 +546,13 @@ constructor(
     private fun isDialogEntry(entry: NotificationEntry): Boolean =
         MediaDialogNotifications.matches(entry, mPackageName, mDialogUser, mToken)
 
+    // DiamaneOS: an app image the dialog showed without (it was not made yet) is made: the dialog shows it now.
+    private fun onIconMade() {
+        if (::mCallback.isInitialized) {
+            mCallback.onMediaChanged()
+        }
+    }
+
     private fun getNotificationSmallIcon(): Drawable? {
         if (mPackageName.isNullOrEmpty()) {
             return null
@@ -564,7 +571,7 @@ constructor(
                         icon,
                         entry.sbn.normalizedUserId,
                         entry.sbn.packageName,
-                        null,
+                        this::onIconMade,
                     )
                     ?.loadDrawable(mContext)
             }
@@ -591,7 +598,7 @@ constructor(
                         icon,
                         entry.sbn.normalizedUserId,
                         entry.sbn.packageName,
-                        null,
+                        this::onIconMade,
                     ) ?: return null
                 if (shown.type == Icon.TYPE_RESOURCE) {
                     // IconCompat would load the resource again with plain resources: hand it the drawn image.
