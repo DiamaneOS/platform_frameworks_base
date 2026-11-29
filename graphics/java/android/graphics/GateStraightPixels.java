@@ -57,8 +57,8 @@ final class GateStraightPixels {
                             || tile.hasAlpha() && tile.isPremultiplied()) {
                         throw DecodeGate.failed(false, "straight region shape");
                     }
-                    if (source == null) source = tile.getColorSpace();
-                    else if (!java.util.Objects.equals(source, tile.getColorSpace())) {
+                    if (source == null) source = GateColorSpaces.nativeOf(tile);
+                    else if (!java.util.Objects.equals(source, GateColorSpaces.nativeOf(tile))) {
                         throw DecodeGate.failed(false, "straight region colour");
                     }
                     final ColorSpace destination = outputColor(source, target, wide);
@@ -131,6 +131,14 @@ final class GateStraightPixels {
                 }
                 DecodeMemory.recycle(result, hardware);
                 result = hardware;
+            } else if (allocator == ImageDecoder.ALLOCATOR_SHARED_MEMORY && !mutable) {
+                final Bitmap shared = GatePixels.shared(result);
+                if (shared.hasAlpha() && shared.isPremultiplied()) {
+                    DecodeMemory.recycle(shared, null);
+                    throw DecodeGate.failed(false, "straight shared alpha");
+                }
+                DecodeMemory.recycle(result, shared);
+                result = shared;
             }
             complete = true;
             return result;

@@ -155,11 +155,11 @@ final class GateFrameWindows {
                     total = band.total;
                     loops = band.loops;
                     duration = band.durations[0];
-                    color = band.frames.getColorSpace();
+                    color = GateColorSpaces.nativeOf(band.frames);
                     whole = GatePixels.blank(width, height, Bitmap.Config.ARGB_8888, true, color);
                     canvas = new Canvas(whole);
                 } else if (band.total != total || band.loops != loops || band.durations[0] != duration
-                        || !java.util.Objects.equals(color, band.frames.getColorSpace())) {
+                        || !java.util.Objects.equals(color, GateColorSpaces.nativeOf(band.frames))) {
                     throw DecodeGate.failed(false, "frame bands differ");
                 }
                 canvas.drawBitmap(band.frames, 0, top, copy);
