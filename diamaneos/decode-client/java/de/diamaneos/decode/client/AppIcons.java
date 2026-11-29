@@ -484,6 +484,14 @@ public final class AppIcons {
         return pkg == null || pkg.isEmpty() ? ownerPackage : pkg;
     }
 
+    // Tests: the store the gates take clean copies from, else the system server's (CleanImages).
+    private static volatile CleanCopies sStore;
+
+    /** Tests: the store new gates take clean copies from (null: the system server's). Gates made before keep theirs. */
+    public static void setStore(CleanCopies store) {
+        sStore = store;
+    }
+
     /** Lets go of the gated resources kept for later (memory is low): icons on screen keep theirs. */
     static void trim() {
         synchronized (sLock) {
@@ -512,6 +520,9 @@ public final class AppIcons {
             final AppResourceImages gate = new AppResourceImages(context, owner, userId,
                     new ImageBudget(0, 0, 0), Math.max(1, Math.min(metrics.widthPixels, metrics.heightPixels)),
                     Math.max(1, (int) (PICTURE_DP * metrics.density)), false);
+            // Clean copies the system server made ahead of time are read at once, and a miss asks for one in the
+            // background so export-domain copies never preempt SystemUI's shared notification decodes.
+            gate.setStore(sStore != null ? sStore : CleanImages.background(context));
             final Context app = VmImageContext.wrap(
                     context.createApplicationContext(ai, Context.CONTEXT_RESTRICTED), gate);
             final Gated made = new Gated(key, configKey, ai.sourceDir, gate, app.getResources());

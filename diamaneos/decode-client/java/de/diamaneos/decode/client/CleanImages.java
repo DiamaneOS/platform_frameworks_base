@@ -30,20 +30,36 @@ import java.util.List;
  */
 public final class CleanImages implements CleanCopies {
     private static CleanImages sInstance;
+    private static CleanImages sBackground;
 
     private final Context mContext;
+    private final boolean mUrgent;
 
-    private CleanImages(Context context) {
+    private CleanImages(Context context, boolean urgent) {
         mContext = context;
+        mUrgent = urgent;
     }
 
-    /** The clean copies of this process. */
+    /** The clean copies of this process, asked for urgently when a caller waits on them. */
     public static synchronized CleanImages get(Context context) {
         if (sInstance == null) {
             sInstance = new CleanImages(
-                    context.getApplicationContext() != null ? context.getApplicationContext() : context);
+                    context.getApplicationContext() != null ? context.getApplicationContext() : context, true);
         }
         return sInstance;
+    }
+
+    /** Clean copies read at once, with misses queued in the background so they never preempt shared decodes. */
+    public static synchronized CleanImages background(Context context) {
+        if (sBackground == null) {
+            sBackground = new CleanImages(
+                    context.getApplicationContext() != null ? context.getApplicationContext() : context, false);
+        }
+        return sBackground;
+    }
+
+    boolean isUrgent() {
+        return mUrgent;
     }
 
     @Override
@@ -63,7 +79,8 @@ public final class CleanImages implements CleanCopies {
     @Override
     public void missed(String key, String apkPath, String file, int density, int maxWidth, int maxHeight,
             String resourceName, int userId) {
-        CleanCopyClient.request(mContext, key, apkPath, file, density, maxWidth, maxHeight, resourceName, userId);
+        CleanCopyClient.request(mContext, key, apkPath, file, density, maxWidth, maxHeight, resourceName, userId,
+                mUrgent);
     }
 
     /** How many of {@code keys} have no copy yet and were not refused by the VM: files that may still be made. */
