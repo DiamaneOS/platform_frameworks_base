@@ -51,8 +51,13 @@ public final class JpegRowStreams {
 
     /** Streams of one app at once: the one that runs and one that waits for the lane. */
     static final int PER_APP = 2;
+    /** Streams across all apps at once, leaving handle headroom for other decodes. */
+    static final int TOTAL_STREAMS = 8;
+    private static final int REMEMBERED_ENDED = 16;
 
     private final java.util.HashMap<String, Stream> mStreams = new java.util.HashMap<>(); // guarded by itself
+    // Keys of streams that closed before finishing, so a late band is unavailable rather than refused.
+    private final java.util.ArrayDeque<String> mEnded = new java.util.ArrayDeque<>(); // guarded by mStreams
     private final android.os.Handler mTimers;
 
     public JpegRowStreams() {
@@ -83,18 +88,25 @@ public final class JpegRowStreams {
             final int top = extras.getInt(DecodeGate.EXTRA_TOP), bottom = extras.getInt(DecodeGate.EXTRA_LEFT);
             final boolean lastBand = extras.getInt(DecodeGate.EXTRA_SAMPLE) == 2;
             final boolean taken;
+            boolean ended = false;
             synchronized (mStreams) {
                 s = mStreams.get(key);
                 if (s == null && top == 0 && bottom > 0 && fd != null) {
+                    if (mStreams.size() >= TOTAL_STREAMS) throw new VmDecode.UnavailableException("too many row streams");
                     int ofApp = 0;
                     for (Stream other : mStreams.values()) if (other.forUid == forUid) ofApp++;
                     if (ofApp >= PER_APP) throw new VmDecode.UnavailableException("too many row streams of the app");
+                    mEnded.remove(key);
                     mStreams.put(key, s = new Stream(key, forUid));
                 }
                 taken = s != null && !s.busy && bottom > 0;
                 if (taken) s.busy = true;
+                else if (s == null && top > 0 && bottom > 0) ended = mEnded.remove(key);
             }
-            if (!taken) throw new VmDecode.RejectedException("no row stream to continue");
+            if (!taken) {
+                if (ended) throw new VmDecode.UnavailableException("row stream ended");
+                throw new VmDecode.RejectedException("no row stream to continue");
+            }
             final Stream band = s;
             mTimers.postAtTime(() -> close(band), timer, end); // a band's end, also for a stripe read under way
             if (s.service == null) start(context, s, fd, lane, user, width, height, extras, client, end);
@@ -257,6 +269,11 @@ public final class JpegRowStreams {
             if (s == null || s.closed) return;
             s.closed = true;
             mStreams.remove(s.key);
+            if (s.service != null) {
+                mEnded.remove(s.key);
+                if (mEnded.size() >= REMEMBERED_ENDED) mEnded.removeFirst();
+                mEnded.addLast(s.key);
+            }
         }
         mTimers.removeCallbacksAndMessages(s);
         try {

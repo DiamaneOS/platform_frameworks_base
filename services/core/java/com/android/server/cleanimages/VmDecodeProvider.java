@@ -1049,6 +1049,9 @@ public final class VmDecodeProvider extends ContentProvider {
     }
 
     private static void deliver(IRemoteCallback callback, Bundle reply) {
+        final boolean remote = !(callback.asBinder() instanceof Binder);
+        final android.graphics.Bitmap bitmap = remote && reply != null
+                ? reply.getParcelable(DecodeGate.EXTRA_BITMAP, android.graphics.Bitmap.class) : null;
         // A local callback can run on another app's incoming Binder thread.
         final long identity = Binder.clearCallingIdentity();
         try {
@@ -1057,6 +1060,7 @@ public final class VmDecodeProvider extends ContentProvider {
             // The caller is gone.
         } finally {
             Binder.restoreCallingIdentity(identity);
+            if (bitmap != null) android.graphics.DecodeMemory.recycle(bitmap, null);
         }
     }
 
