@@ -1089,7 +1089,7 @@ public final class DecodeGate {
     /** The caller stopped before the stream's end: an empty band, which the provider refuses, and so ends it. */
     static void closeRows(Op op, Bytes bytes, long stream, int width, int height) {
         send(METHOD_JPEG_ROWS, bytes, width, height, 0, 0, 1, op.owner,
-                new Call("rows-end#" + stream, SystemClock.uptimeMillis() + SERVER_MS + 500), stream, op.end);
+                new Call("rows-end#" + stream, SystemClock.uptimeMillis() + SERVER_MS + 500, false), stream, op.end);
     }
 
     /**
@@ -1254,6 +1254,7 @@ public final class DecodeGate {
     private static final class Call {
         final String key;
         final long end;
+        final boolean cacheable; // false for a row stream's band: its key is never asked again
         private Answer mAnswer; // guarded by this
         private int mReaders; // request callers, guarded by this
         private boolean mSettled;
@@ -1261,9 +1262,10 @@ public final class DecodeGate {
         // Guarded by this.
         private java.util.LinkedHashMap<GateRefill, Long> mRefills;
 
-        Call(String key, long end) {
+        Call(String key, long end, boolean cacheable) {
             this.key = key;
             this.end = end;
+            this.cacheable = cacheable;
         }
 
         synchronized void addReader() {
@@ -1473,7 +1475,8 @@ public final class DecodeGate {
                 expired = null;
             } else {
                 expired = dropExpiredCallsLocked(now);
-                call = new Call(key, stream != 0 ? Math.min(op.end, now + SERVER_MS + 500) : now + SERVER_MS + 500);
+                call = new Call(key, stream != 0 ? Math.min(op.end, now + SERVER_MS + 500) : now + SERVER_MS + 500,
+                        stream == 0);
                 sCalls.put(key, call);
                 send = true;
             }
@@ -1731,6 +1734,13 @@ public final class DecodeGate {
         return (int) Math.min(Integer.MAX_VALUE, bytes);
     }
 
+    /** Tests: the keys of the gate's cache of answers. */
+    public static String[] cachedKeysForTest() {
+        synchronized (sAnswers) {
+            return sAnswers.snapshot().keySet().toArray(new String[0]);
+        }
+    }
+
     /** Tests: what an answer is charged in the gate's cache of answers. */
     public static int cacheChargeForTest(Bundle answer) {
         return entryBytes(answer);
@@ -1775,7 +1785,7 @@ public final class DecodeGate {
                 synchronized (call) {
                     if (call.mSettled) return;
                     // Publish the cache before waking readers: a following reset cannot be undone by this answer.
-                    if ((a.getString(EXTRA_ERROR) == null || a.getBoolean(EXTRA_REFUSED))
+                    if (call.cacheable && (a.getString(EXTRA_ERROR) == null || a.getBoolean(EXTRA_REFUSED))
                             && entryBytes(a) <= CACHE_BYTES / 2) {
                         synchronized (sAnswers) {
                             shared.retain();

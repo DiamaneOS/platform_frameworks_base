@@ -72,6 +72,15 @@ public class GateLargeImageDeviceTest {
         DecodeGate.resetForTest();
     }
 
+    @Test public void rowStreamBandsAreNotKeptInTheCache() {
+        final Bitmap bitmap = BitmapFactory.decodeFile(file.getPath());
+        assertNotNull("full-resolution JPEG was refused", bitmap);
+        bitmap.recycle();
+        for (String key : DecodeGate.cachedKeysForTest()) {
+            assertFalse("a row stream's band or end is kept: " + key, key.contains(DecodeGate.METHOD_JPEG_ROWS) || key.contains("rows-end"));
+        }
+    }
+
     @Test public void bitmapFactoryKeepsTheFullSourceResolution() {
         final Bitmap bitmap = BitmapFactory.decodeFile(file.getPath());
         assertNotNull("full-resolution JPEG was refused", bitmap);
