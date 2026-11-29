@@ -49,6 +49,9 @@ public class GateCustomColourDeviceTest {
     @Test public void regionKeepsCustomMatrix() throws Exception { compare(0,3); }
     @Test public void wideFactoryKeepsCustomMatrix() throws Exception { compare(0,4); }
     @Test public void drawableKeepsCustomMatrix() throws Exception { compare(0,5); }
+    // A gated crop or scale of a custom-colour image keeps its colour space and pixels as stock does.
+    @Test public void cropKeepsCustomMatrix() throws Exception { compare(0,6); }
+    @Test public void scaleKeepsCustomMatrix() throws Exception { compare(0,7); }
     @Test public void invalidCustomMetadataStopsBeforeHeader() throws Exception {
         float[] values=description();values[0]=Float.NaN;reject(values);
     }
@@ -93,7 +96,7 @@ public class GateCustomColourDeviceTest {
                     for(int y=0;y<stock.getHeight();y+=3) for(int x=0;x<stock.getWidth();x+=3) {
                         int before=stock.getPixel(x,y),after=gated.getPixel(x,y);
                         for(int shift=0;shift<32;shift+=8) assertTrue("custom colour pixel differs",
-                                Math.abs((before>>>shift&255)-(after>>>shift&255))<=3);
+                                Math.abs((before>>>shift&255)-(after>>>shift&255))<=(operation==7?12:3)); // a scale's filters differ a little
                     }
                     assertTrue("no actual VM decode",DecodeGate.countsForTest()[0]>0);
                     return null;
@@ -109,6 +112,13 @@ public class GateCustomColourDeviceTest {
             assertNotNull(region);
             try { return region.decodeRegion(new Rect(8,4,40,20),new BitmapFactory.Options()); }
             finally { region.recycle(); }
+        }
+        if(operation==6 || operation==7) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(png)),(decoder,info,source)->{
+                if(operation==6) decoder.setCrop(new Rect(8,4,40,20));
+                else decoder.setTargetSize(32,16);
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
         }
         if(operation==5) {
             Object drawable=ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(png)),

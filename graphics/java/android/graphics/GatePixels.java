@@ -139,7 +139,85 @@ final class GatePixels {
         final int h = Math.round(bounds.height());
         // All gate transforms use software inputs and rectilinear matrices.
         final long bytes = (long) w * h * bpp(source.getConfig()) + gainBytes(source, w, h);
+        final ColorSpace own = source.getConfig() == Bitmap.Config.ALPHA_8
+                || source.getConfig() == Bitmap.Config.HARDWARE ? null : GateColorSpaces.nativeOf(source);
+        if (own != null && own != source.getColorSpace()) {
+            return make(bytes, () -> transformInColorSpace(source, x, y, width, height, matrix, filter, own));
+        }
         return make(bytes, () -> Bitmap.createBitmap(source, x, y, width, height, matrix, filter));
+    }
+
+    // Bitmap.createBitmap allocates its output in source.getColorSpace(), which for a custom profile differs from the
+    // source's native colour space and makes Skia colour-convert every pixel on drawBitmap. Drawing into the source's
+    // own native colour space preserves both the profile and the pixels.
+    private static Bitmap transformInColorSpace(Bitmap source, int x, int y, int width, int height,
+            Matrix matrix, boolean filter, ColorSpace color) {
+        if (x < 0 || y < 0 || width <= 0 || height <= 0
+                || x + width > source.getWidth() || y + height > source.getHeight()) {
+            throw new IllegalArgumentException("crop outside source");
+        }
+        if ((matrix == null || matrix.isIdentity()) && x == 0 && y == 0
+                && width == source.getWidth() && height == source.getHeight() && !source.isMutable()) {
+            return source;
+        }
+        final Rect srcR = new Rect(x, y, x + width, y + height);
+        final RectF dstR = new RectF(0, 0, width, height);
+        final RectF deviceR = new RectF();
+        Bitmap.Config config = source.getConfig();
+        if (config != Bitmap.Config.RGB_565 && config != Bitmap.Config.RGBA_F16) {
+            config = Bitmap.Config.ARGB_8888;
+        }
+        final Bitmap bitmap;
+        final Paint paint;
+        if (matrix == null || matrix.isIdentity()) {
+            bitmap = Bitmap.createBitmap(null, width, height, config, source.hasAlpha(), color);
+            paint = null;
+        } else {
+            final boolean transformed = !matrix.rectStaysRect();
+            matrix.mapRect(deviceR, dstR);
+            final int neww = Math.round(deviceR.width());
+            final int newh = Math.round(deviceR.height());
+            final Bitmap.Config outConfig = transformed && config != Bitmap.Config.ARGB_8888
+                    && config != Bitmap.Config.RGBA_F16 ? Bitmap.Config.ARGB_8888 : config;
+            bitmap = Bitmap.createBitmap(null, neww, newh, outConfig, transformed || source.hasAlpha(), color);
+            paint = new Paint();
+            paint.setFilterBitmap(filter);
+            if (transformed) paint.setAntiAlias(true);
+        }
+        bitmap.setDensity(source.getDensity());
+        bitmap.setHasAlpha(source.hasAlpha());
+        bitmap.setPremultiplied(source.isPremultiplied());
+        final Canvas canvas = new Canvas(bitmap);
+        try {
+            canvas.translate(-deviceR.left, -deviceR.top);
+            if (matrix != null) canvas.concat(matrix);
+            canvas.drawBitmap(source, srcR, dstR, paint);
+        } finally {
+            releaseCanvas(canvas);
+        }
+        if (source.hasGainmap()) {
+            final Bitmap gainSource = source.getGainmap().getGainmapContents();
+            final float sx = gainSource.getWidth() / (float) source.getWidth();
+            final float sy = gainSource.getHeight() / (float) source.getHeight();
+            final int mapw = Math.round(bitmap.getWidth() * sx);
+            final int maph = Math.round(bitmap.getHeight() * sy);
+            if (mapw > 0 && maph > 0) {
+                final Rect gSrc = new Rect((int) (srcR.left * sx), (int) (srcR.top * sy),
+                        (int) (srcR.right * sx), (int) (srcR.bottom * sy));
+                final RectF gDst = new RectF(0, 0, dstR.width() * sx, dstR.height() * sy);
+                final Bitmap map = Bitmap.createBitmap(mapw, maph, gainSource.getConfig());
+                final Canvas gCanvas = new Canvas(map);
+                try {
+                    gCanvas.translate(-deviceR.left * sx, -deviceR.top * sy);
+                    if (matrix != null) gCanvas.concat(matrix);
+                    gCanvas.drawBitmap(gainSource, gSrc, gDst, paint);
+                } finally {
+                    releaseCanvas(gCanvas);
+                }
+                bitmap.setGainmap(new Gainmap(source.getGainmap(), map));
+            }
+        }
+        return bitmap;
     }
 
     static void releaseCanvas(Canvas canvas) {
