@@ -163,6 +163,33 @@ public final class CopyMissTest {
     }
 
     @Test
+    public void aWorkProfileIconAsksForItsCopyAndOnlyTheOwnUserDecodesAtOnce() {
+        final boolean mayWait = CopyMiss.mayWait(true, true, false, false);
+        final Seen profile = new Seen();
+        assertNull(CopyMiss.miss("com.android.launcher3", CopyMiss.decodesAtOnce(mayWait, false), "apk", "icon.png",
+                apk("png".getBytes()), DECODER, 5, profile));
+        assertEquals(List.of("copy"), profile.did);
+        final Seen own = new Seen();
+        assertEquals("image", CopyMiss.miss("com.android.launcher3", CopyMiss.decodesAtOnce(mayWait, true), "apk",
+                "icon.png", apk("png".getBytes()), DECODER, 5, own));
+        assertEquals(List.of("keep image"), own.did);
+    }
+
+    @Test
+    public void anIconLoadWaitsOnlyForACopyItAskedForOffTheMainThread() {
+        assertTrue(CopyMiss.waitsForCopy(true, CopyMiss.mayWait(true, true, false, false)));
+        assertFalse(CopyMiss.waitsForCopy(false, CopyMiss.mayWait(true, true, false, false)));
+        assertFalse(CopyMiss.waitsForCopy(true, CopyMiss.mayWait(true, true, true, false)));
+        assertFalse(CopyMiss.waitsForCopy(true, CopyMiss.mayWait(true, true, false, true)));
+        assertFalse(CopyMiss.waitsForCopy(true, CopyMiss.mayWait(false, true, false, false)));
+        assertFalse(CopyMiss.waitsForCopy(true, CopyMiss.mayWait(true, false, false, false)));
+        // A decode that gave nothing asks for no copy: the load does not wait for one.
+        final Seen seen = new Seen();
+        assertNull(CopyMiss.miss("com.android.launcher3", true, "apk", "icon.png", apk("no".getBytes()), DECODER, 5, seen));
+        assertEquals(List.of("retry"), seen.did);
+    }
+
+    @Test
     public void ordinaryLargeInputAndItsChargeStayOwnedThroughTheDecode() {
         final boolean[] held = {true};
         final byte[] raster = new byte[1024 * 1024 + 1];

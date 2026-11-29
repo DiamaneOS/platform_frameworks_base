@@ -1012,8 +1012,10 @@ public final class CleanCopyGate implements ImageFileGate {
             // No name: no stand-in.
         }
         final String resourceName = name;
-        final boolean launcherIcon = mWaits && sThread.get()[1] != 0
-                && SystemClock.elapsedRealtime() >= mNoWaitUntil && Looper.myLooper() != Looper.getMainLooper();
+        final boolean mayWait = CopyMiss.mayWait(mWaits, sThread.get()[1] != 0,
+                SystemClock.elapsedRealtime() < mNoWaitUntil, Looper.myLooper() == Looper.getMainLooper());
+        final boolean launcherIcon = CopyMiss.decodesAtOnce(mayWait, user == UserHandle.myUserId());
+        final boolean[] asked = {false};
         made = CopyMiss.miss(mProcess, launcherIcon, apkPath, file, CleanCopyGate::apkBytes,
                 new DirectDecoder(density, user),
                 CACHE_BYTES / 4, new CopyMiss.Miss<Made>() {
@@ -1024,6 +1026,7 @@ public final class CleanCopyGate implements ImageFileGate {
 
                     @Override
                     public void askCopy() {
+                        asked[0] = true;
                         mSource.request(key, apkPath, file, density, box[0], box[1], resourceName, user);
                     }
 
@@ -1046,9 +1049,9 @@ public final class CleanCopyGate implements ImageFileGate {
             }
         }
         // Only the launcher's icon loads wait, and never on the main thread: widgets and everything else show blank
-        // and fill in once the copy is made.
-        if (!mWaits || sThread.get()[1] == 0 || SystemClock.elapsedRealtime() < mNoWaitUntil
-                || Looper.myLooper() == Looper.getMainLooper()) {
+        // and fill in once the copy is made. Only for a copy this load asked for.
+        if (!CopyMiss.waitsForCopy(asked[0], CopyMiss.mayWait(mWaits, sThread.get()[1] != 0,
+                SystemClock.elapsedRealtime() < mNoWaitUntil, Looper.myLooper() == Looper.getMainLooper()))) {
             return null;
         }
         final long end = SystemClock.elapsedRealtime() + WAIT_MS;

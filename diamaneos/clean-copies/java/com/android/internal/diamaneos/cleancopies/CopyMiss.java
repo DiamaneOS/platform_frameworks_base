@@ -80,6 +80,24 @@ final class CopyMiss {
         return LAUNCHER.equals(processName);
     }
 
+    /** An icon load of the launcher that may wait for a copy: off the main thread and not in a cool-down. */
+    static boolean mayWait(boolean waits, boolean iconLoad, boolean coolingDown, boolean mainThread) {
+        return waits && iconLoad && !coolingDown && !mainThread;
+    }
+
+    /** Whether a load waits for a copy: only one it asked for itself, never for a copy nobody was asked to make. */
+    static boolean waitsForCopy(boolean asked, boolean mayWait) {
+        return asked && mayWait;
+    }
+
+    /**
+     * Whether such a load decodes at once instead of asking for a copy: only for the app's own user. The launcher may
+     * not read another user's images (a work profile's icons), but the system server makes their copies for it.
+     */
+    static boolean decodesAtOnce(boolean mayWait, boolean ownUser) {
+        return mayWait && ownUser;
+    }
+
     /**
      * The decode at once of {@code file}. SystemUI keeps its existing small raster route. Guarded background
      * Launcher icons also admit larger inputs and nine-patches, whose metadata the decoder checks and rebuilds.
