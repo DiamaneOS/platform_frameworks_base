@@ -177,9 +177,14 @@ public class LockscreenFragment extends PreferenceFragment {
 
         @Override
         public Drawable getDrawable() {
+            return getDrawable(null);
+        }
+
+        @Override
+        public Drawable getDrawable(Runnable onMade) {
             // DiamaneOS: the app's resource through the image gate, the neutral icon until it is made.
             return de.diamaneos.decode.client.ForeignIcons.loadOrNeutral(mContext, mShortcut.icon,
-                    mContext.getUserId(), mShortcut.pkg, ICON_PX, null);
+                    mContext.getUserId(), mShortcut.pkg, ICON_PX, onMade);
         }
 
         @Override
@@ -249,6 +254,11 @@ public class LockscreenFragment extends PreferenceFragment {
     private abstract static class Item {
         public abstract Drawable getDrawable();
 
+        // DiamaneOS: the icon, and onMade (main thread) once an image it still lacked is made.
+        public Drawable getDrawable(Runnable onMade) {
+            return getDrawable();
+        }
+
         public abstract String getLabel();
 
         public abstract String getSettingValue();
@@ -278,7 +288,13 @@ public class LockscreenFragment extends PreferenceFragment {
         @Override
         public void onBindViewHolder(Holder holder, int position) {
             Item item = mItems.get(position);
-            holder.icon.setImageDrawable(item.getDrawable());
+            // DiamaneOS: bound again once the icon's image is made.
+            holder.icon.setImageDrawable(item.getDrawable(() -> {
+                final int at = mItems.indexOf(item);
+                if (at >= 0) {
+                    notifyItemChanged(at);
+                }
+            }));
             holder.title.setText(item.getLabel());
             holder.itemView.setOnClickListener(
                     v -> mCallback.accept(mItems.get(holder.getAdapterPosition())));
