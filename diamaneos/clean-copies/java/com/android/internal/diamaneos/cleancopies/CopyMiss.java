@@ -72,7 +72,12 @@ final class CopyMiss {
      * up the next images.
      */
     static boolean decodesNow(String processName, boolean launcherIcon) {
-        return SYSTEMUI.equals(processName) || (LAUNCHER.equals(processName) && launcherIcon);
+        return decodesNow(processName, launcherIcon, false);
+    }
+
+    /** As above: SystemUI's main thread never waits for the VM, its load asks for a copy and shows nothing yet. */
+    static boolean decodesNow(String processName, boolean launcherIcon, boolean mainThread) {
+        return (SYSTEMUI.equals(processName) && !mainThread) || (LAUNCHER.equals(processName) && launcherIcon);
     }
 
     /** True when an icon load waits (off the main thread) for the copy it asked for: the launcher's. */
@@ -145,7 +150,13 @@ final class CopyMiss {
      */
     static <B> B miss(String processName, boolean launcherIcon, String apkPath, String file, Apk apk,
             Decoder<B> decoder, long cacheMax, Miss<B> to) {
-        if (!decodesNow(processName, launcherIcon)) {
+        return miss(processName, launcherIcon, false, apkPath, file, apk, decoder, cacheMax, to);
+    }
+
+    /** {@link #miss} on a thread that is, or is not, the main thread. */
+    static <B> B miss(String processName, boolean launcherIcon, boolean mainThread, String apkPath, String file,
+            Apk apk, Decoder<B> decoder, long cacheMax, Miss<B> to) {
+        if (!decodesNow(processName, launcherIcon, mainThread)) {
             to.askCopy();
             return null;
         }

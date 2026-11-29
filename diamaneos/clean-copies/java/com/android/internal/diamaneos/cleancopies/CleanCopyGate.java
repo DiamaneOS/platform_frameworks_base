@@ -1016,7 +1016,7 @@ public final class CleanCopyGate implements ImageFileGate {
                 SystemClock.elapsedRealtime() < mNoWaitUntil, Looper.myLooper() == Looper.getMainLooper());
         final boolean launcherIcon = CopyMiss.decodesAtOnce(mayWait, user == UserHandle.myUserId());
         final boolean[] asked = {false};
-        made = CopyMiss.miss(mProcess, launcherIcon, apkPath, file, CleanCopyGate::apkBytes,
+        made = CopyMiss.miss(mProcess, launcherIcon, Looper.myLooper() == Looper.getMainLooper(), apkPath, file, CleanCopyGate::apkBytes,
                 new DirectDecoder(density, user),
                 CACHE_BYTES / 4, new CopyMiss.Miss<Made>() {
                     @Override

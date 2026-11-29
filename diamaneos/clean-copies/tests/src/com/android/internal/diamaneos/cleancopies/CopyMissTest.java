@@ -189,6 +189,22 @@ public final class CopyMissTest {
         assertEquals(List.of("retry"), seen.did);
     }
 
+    // SystemUI's main thread never waits for the VM: a file without a copy asks for one and shows nothing yet.
+    @Test
+    public void systemUiMainThreadAsksForACopyAndOtherThreadsDecodeAtOnce() {
+        assertFalse(CopyMiss.decodesNow(SYSTEMUI, false, true));
+        assertTrue(CopyMiss.decodesNow(SYSTEMUI, false, false));
+        final Seen main = new Seen();
+        assertNull(CopyMiss.miss(SYSTEMUI, false, true, "apk", "icon.png", apk("png".getBytes()), DECODER, 5, main));
+        assertEquals(List.of("copy"), main.did);
+        final Seen worker = new Seen();
+        assertEquals("image", CopyMiss.miss(SYSTEMUI, false, false, "apk", "icon.png", apk("png".getBytes()), DECODER, 5,
+                worker));
+        assertEquals(List.of("keep image"), worker.did);
+        // The launcher's decision does not depend on the thread (its own icon rule, off the main thread already).
+        assertTrue(CopyMiss.decodesNow("com.android.launcher3", true, true));
+    }
+
     @Test
     public void ordinaryLargeInputAndItsChargeStayOwnedThroughTheDecode() {
         final boolean[] held = {true};
