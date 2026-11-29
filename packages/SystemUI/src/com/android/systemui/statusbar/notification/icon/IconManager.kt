@@ -113,6 +113,7 @@ constructor(
         object : NotifCollectionListener {
             override fun onEntryInit(entry: NotificationEntry) {
                 entry.addOnSensitivityChangedListener(sensitivityListener)
+                appIcons.start(entry) // DiamaneOS: app images made before the row is inflated
             }
 
             override fun onEntryCleanUp(entry: NotificationEntry) {
@@ -264,7 +265,7 @@ constructor(
             }
 
             if (Flags.preloadDedupeNotificationIcons()) {
-                val activeIcons = listOfNotNull(normalIconDescriptor.icon, sensitiveIconDescriptor.icon)
+                val activeIcons = listOfNotNull(sensitiveIconDescriptor.icon)
                 prunePreloadedIcons(entry.icons, activeIcons)
             }
         }

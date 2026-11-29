@@ -83,6 +83,20 @@ internal class NotificationAppIcons(
         )
     }
 
+    /**
+     * Starts making the images of a posted [entry]'s small and large icon where the entry is first seen, before its
+     * row is inflated, so an app resource, URI or data icon is more often made by the time the icons are built. The
+     * entry's icons are built again once an image is made, as for any icon that was not.
+     */
+    fun start(entry: NotificationEntry) {
+        val n = entry.sbn.notification
+        for (icon in listOfNotNull(n.smallIcon, n.getLargeIcon())) {
+            if (AppIcons.isAppResource(icon) || VmIcons.needsVm(icon)) {
+                forView(icon, entry)
+            }
+        }
+    }
+
     /** Icon retries still to come for a removed entry are dropped (they would keep the entry). */
     fun onEntryCleanUp(entry: NotificationEntry) = AppIcons.cancelRetries(entry.key)
 

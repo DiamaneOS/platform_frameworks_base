@@ -27,6 +27,7 @@ import android.content.pm.UserInfo;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.GateRefill;
 import android.graphics.drawable.Drawable;
 import android.multiuser.Flags;
 import android.os.Handler;
@@ -68,6 +69,8 @@ abstract class BaseUserSwitchingDialog extends Dialog {
     private String mSwitchingFromUserMessage;
     @Nullable
     private String mSwitchingToUserMessage;
+    // DiamaneOS: the user's picture fills in once the protected VM made it, the default until then (GateRefill).
+    protected final GateRefill mIconRefill;
 
     BaseUserSwitchingDialog(Context context, UserInfo oldUser, UserInfo newUser, Handler handler,
              @Nullable String switchingFromUserMessage, @Nullable String switchingToUserMessage) {
@@ -77,6 +80,7 @@ abstract class BaseUserSwitchingDialog extends Dialog {
         mOldUser = oldUser;
         mNewUser = newUser;
         mHandler = handler;
+        mIconRefill = new GateRefill(r -> getWindow().getDecorView().post(r), this::reloadIcon); // DiamaneOS: GateRefill
         mSwitchingFromUserMessage = switchingFromUserMessage;
         mSwitchingToUserMessage = switchingToUserMessage;
         mTraceCookie = UserHandle.MAX_SECONDARY_USER_ID * oldUser.id + newUser.id;
@@ -98,6 +102,7 @@ abstract class BaseUserSwitchingDialog extends Dialog {
 
     @Override
     public void dismiss() {
+        mIconRefill.cancel(); // DiamaneOS: GateRefill
         super.dismiss();
         asyncTraceEnd("dialog", 0);
     }
@@ -114,9 +119,17 @@ abstract class BaseUserSwitchingDialog extends Dialog {
 
     protected Bitmap getUserIconRaw() {
         final String iconPath = isLogout() ? mOldUser.iconPath : mNewUser.iconPath;
-        return ObjectUtils.getOrElse(BitmapFactory.decodeFile(iconPath),
-                defaultUserIcon(mNewUser.id));
+        final Bitmap decoded;
+        // DiamaneOS: the icon is an image of the user it belongs to, whatever thread shows it (DecodeGate), and it
+        // fills in once the VM made it, the default until then (GateRefill).
+        try (var owner = android.graphics.DecodeGate.ownerScope(isLogout() ? mOldUser.id : mNewUser.id)) {
+            decoded = mIconRefill.load(() -> BitmapFactory.decodeFile(iconPath));
+        }
+        return ObjectUtils.getOrElse(decoded, defaultUserIcon(mNewUser.id));
     }
+
+    // DiamaneOS: overridden by subclasses to update their icon view once the VM picture is ready (GateRefill).
+    protected void reloadIcon() {}
 
     private Bitmap defaultUserIcon(@UserIdInt int userId) {
         final Resources res = getContext().getResources();

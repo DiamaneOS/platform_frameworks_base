@@ -496,7 +496,6 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
         return mState.mAutoMirrored;
     }
 
-    /** @hide */
     @Override
     public boolean setVisible(boolean visible, boolean restart) {
         final boolean changed = super.setVisible(visible, restart);
@@ -588,8 +587,9 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
         if (mAnimationCallbacks == null) {
             mAnimationCallbacks = new ArrayList<Animatable2.AnimationCallback>();
             nSetOnAnimationEndListener(mState.mNativePtr, new WeakReference<>(this));
-            // DiamaneOS: retain the native listener's looper for a later VM child.
-            mGatedCallbackHandler = new Handler(Looper.myLooper());
+            // DiamaneOS: retain the native listener's looper (or main looper) for a later VM child.
+            final Looper looper = Looper.myLooper();
+            mGatedCallbackHandler = new Handler(looper != null ? looper : Looper.getMainLooper());
         }
 
         if (!mAnimationCallbacks.contains(callback)) {
