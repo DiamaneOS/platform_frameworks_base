@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 final class GateFrameWindows {
     private static final long RETRY_MS = 1000;
     private static final int MOST_RETRIES = 5;
+    private static final int FETCH_THREADS = 3;
     // The frames of one window at most, in bytes (at least one frame): stock keeps about two frames live.
     static final long WINDOW_BYTES = 8L << 20;
     private static ScheduledThreadPoolExecutor sFetcher; // guarded by GateFrameWindows.class
@@ -292,7 +293,9 @@ final class GateFrameWindows {
 
     private static synchronized ScheduledThreadPoolExecutor fetcher() {
         if (sFetcher == null) {
-            sFetcher = new ScheduledThreadPoolExecutor(1, r -> {
+            // A few threads, so one animation's slow window (up to the operation's 15 s) does not hold back the
+            // others of the process.
+            sFetcher = new ScheduledThreadPoolExecutor(FETCH_THREADS, r -> {
                 final Thread t = new Thread(r, "DecodeGateFrames");
                 t.setDaemon(true);
                 return t;

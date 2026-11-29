@@ -216,6 +216,27 @@ public class GateAnimationWindowsDeviceTest {
     }
 
     // Frames held live: the shown window's frames before the one shown are let go.
+    // 2e-3 M7: the process's window fetcher runs a few fetches at once, so one slow animation holds back no other.
+    @Test public void aSlowWindowFetchDoesNotHoldBackAnotherAnimation() throws Exception {
+        final java.lang.reflect.Method fetcher = Class.forName("android.graphics.GateFrameWindows")
+                .getDeclaredMethod("fetcher");
+        fetcher.setAccessible(true);
+        final java.util.concurrent.ScheduledThreadPoolExecutor pool =
+                (java.util.concurrent.ScheduledThreadPoolExecutor) fetcher.invoke(null);
+        final java.util.concurrent.CountDownLatch together = new java.util.concurrent.CountDownLatch(2);
+        for (int i = 0; i < 2; i++) {
+            pool.execute(() -> {
+                together.countDown();
+                try {
+                    together.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+        assertTrue("two fetches did not run together", together.await(3, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
     @Test public void shownFramesAreLetGo() throws Exception {
         final Drawable gated = decode(fixture(R.raw.vm_animation_windows_gif), true);
         frame(gated, 5);
