@@ -60,7 +60,6 @@ final class GateRowBands implements AutoCloseable {
         final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         paint.setBlendMode(BlendMode.SRC);
         ColorSpace output = null;
-        boolean alpha = false;
         Bitmap band = null, drawing = null;
         try {
             for (int made = 0; made < mHeight; ) {
@@ -68,14 +67,13 @@ final class GateRowBands implements AutoCloseable {
                 band = band(made - before, Math.min(mHeight, made + rows + 1), made + rows == mHeight);
                 if (band == null) return null;
                 if (output == null) {
-                    output = targetColor != null ? targetColor : band.getColorSpace();
-                    alpha = band.hasAlpha();
+                    output = targetColor != null ? targetColor : GateColorSpaces.nativeOf(band);
                 }
                 final int chunk = Math.max(1, DRAWING_PIXELS / Math.min(COLUMNS, mWidth));
                 for (int y = 0; y < rows; y += chunk) {
                     for (int left = 0; left < mWidth; left += COLUMNS) {
                         drawing = GatePixels.blank(Math.min(COLUMNS, mWidth - left), Math.min(chunk, rows - y),
-                                Bitmap.Config.ARGB_8888, alpha, output);
+                                Bitmap.Config.ARGB_8888, false, output); // a JPEG's rows are opaque
                         final Canvas canvas = new Canvas(drawing);
                         canvas.drawBitmap(band, -left, -before - y, paint);
                         canvas.setBitmap(null);
@@ -88,7 +86,7 @@ final class GateRowBands implements AutoCloseable {
                 band = null;
                 made += rows;
             }
-            return target.finish(output, alpha, Bitmap.getDefaultDensity());
+            return target.finish(output, false, Bitmap.getDefaultDensity());
         } finally {
             DecodeMemory.recycle(band, null);
             DecodeMemory.recycle(drawing, null);

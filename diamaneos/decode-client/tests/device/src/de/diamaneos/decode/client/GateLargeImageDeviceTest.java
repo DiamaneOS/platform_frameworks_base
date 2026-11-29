@@ -142,6 +142,7 @@ public class GateLargeImageDeviceTest {
             assertEquals(upright[1], bitmap.getHeight());
             assertEquals(Bitmap.Config.HARDWARE, bitmap.getConfig());
             assertFalse(bitmap.isMutable());
+            assertFalse("a JPEG has no alpha, as stock returns it", bitmap.hasAlpha());
             assertTrue(DecodeMemory.held() <= DecodeMemory.MAX_BYTES);
             Log.i("LargeImageProof", "hardware decoder pixels=" + (long) bitmap.getWidth() * bitmap.getHeight()
                     + " allocation=" + bitmap.getAllocationByteCount());
@@ -164,6 +165,7 @@ public class GateLargeImageDeviceTest {
             hardware = BitmapFactory.decodeFile(file.getPath(), options);
             assertNotNull(hardware);
             assertEquals(Bitmap.Config.HARDWARE, hardware.getConfig());
+            assertFalse("a JPEG has no alpha, as stock returns it", hardware.hasAlpha());
             assertEquals(width, hardware.getWidth());
             assertEquals(height, hardware.getHeight());
             final long error = renderedZoomError(hardware, stock, zoom);

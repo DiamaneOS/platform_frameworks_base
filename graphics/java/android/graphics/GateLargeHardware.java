@@ -65,7 +65,8 @@ final class GateLargeHardware {
             probe = DecodeGate.region(op, bytes, 0, 0, Math.min(sample, storedWidth), storedHeight, sample);
             final int sampledHeight = probe.getHeight();
             final ColorSpace sourceColor = probe.getColorSpace();
-            final boolean alpha = probe.hasAlpha();
+            final ColorSpace nativeColor = GateColorSpaces.nativeOf(probe);
+            final boolean alpha = false; // a JPEG has no alpha, whatever the VM's ARGB_8888 reply says
             DecodeMemory.recycle(probe, null);
             probe = DecodeGate.region(op, bytes, 0, 0, storedWidth, Math.min(sample, storedHeight), sample);
             final int sampledWidth = probe.getWidth();
@@ -85,7 +86,7 @@ final class GateLargeHardware {
             transform.postTranslate(-bounds.left, -bounds.top);
             final Matrix inverse = new Matrix();
             if (!transform.invert(inverse)) throw DecodeGate.failed(true, "invalid hardware image transform");
-            final ColorSpace outputColor = targetColor != null ? targetColor : sourceColor;
+            final ColorSpace outputColor = targetColor != null ? targetColor : nativeColor;
             final int columns = Math.min(width, 2048);
             final int rows = Math.max(1, TILE_PIXELS / columns);
             for (int top = 0; top < height; top += rows) {
