@@ -1042,8 +1042,14 @@ final class GateInput {
             for (byte b : digest.digest()) {
                 hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
             }
+            final String digestHex = hex.toString();
+            final DecodeGate.Bytes shared = DecodeGate.Bytes.shareLive(digestHex);
+            if (shared != null) {
+                memory.close();
+                return shared;
+            }
             fd = ParcelFileDescriptor.dup(out);
-            final DecodeGate.Bytes bytes = new DecodeGate.Bytes(fd, head, hex.toString(), memory);
+            final DecodeGate.Bytes bytes = DecodeGate.Bytes.publish(fd, head, digestHex, memory);
             transferred = true;
             return bytes;
         } catch (ErrnoException | IOException e) {

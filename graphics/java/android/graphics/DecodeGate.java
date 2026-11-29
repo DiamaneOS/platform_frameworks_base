@@ -628,6 +628,10 @@ public final class DecodeGate {
      * stays reserved ({@link DecodeMemory}) until the last of them closes.
      */
     static final class Bytes implements AutoCloseable {
+        // Live sealed memory files in this process, keyed by SHA-256 so repeated reads of the same file share one
+        // memory file and one hold in both DecodeMemory and the decode service.
+        private static final java.util.HashMap<String, Bytes> sLive = new java.util.HashMap<>();
+
         private final ParcelFileDescriptor mFd;
         private final byte[] mHead;
         private final String mDigest;
@@ -653,6 +657,37 @@ public final class DecodeGate {
             mHolders.incrementAndGet();
         }
 
+        /** Shares an already live sealed copy with the same SHA-256, or null when none is open. */
+        static Bytes shareLive(String digest) {
+            synchronized (sLive) {
+                final Bytes existing = sLive.get(digest);
+                return existing == null ? null : new Bytes(existing);
+            }
+        }
+
+        /** Publishes a newly sealed copy, or shares one published concurrently and releases the duplicate. */
+        static Bytes publish(ParcelFileDescriptor fd, byte[] head, String digest, DecodeMemory.Reservation memory) {
+            final Bytes shared;
+            synchronized (sLive) {
+                final Bytes existing = sLive.get(digest);
+                if (existing != null) {
+                    shared = new Bytes(existing);
+                } else {
+                    final Bytes created = new Bytes(fd, head, digest, memory);
+                    sLive.put(digest, created);
+                    return created;
+                }
+            }
+            try {
+                fd.close();
+            } catch (IOException ignored) {
+                // Duplicate closed.
+            } finally {
+                memory.close();
+            }
+            return shared;
+        }
+
         /** The memory reserved for the bytes. */
         long reserved() {
             return mMemory.bytes();
@@ -660,7 +695,9 @@ public final class DecodeGate {
 
         /** The same bytes for another holder, which closes its own. */
         Bytes share() {
-            return new Bytes(this);
+            synchronized (sLive) {
+                return new Bytes(this);
+            }
         }
 
         /** The first bytes, for the MIME type. */
@@ -728,11 +765,23 @@ public final class DecodeGate {
 
         // A send under way holds the bytes until it handed them over.
         void retain() {
-            mHolders.incrementAndGet();
+            synchronized (sLive) {
+                mHolders.incrementAndGet();
+            }
         }
 
         void release() {
-            if (mHolders.decrementAndGet() == 0) {
+            final boolean last;
+            synchronized (sLive) {
+                last = mHolders.decrementAndGet() == 0;
+                if (last) {
+                    final Bytes live = sLive.get(mDigest);
+                    if (live != null && live.mHolders == mHolders) {
+                        sLive.remove(mDigest);
+                    }
+                }
+            }
+            if (last) {
                 try {
                     mFd.close();
                 } catch (IOException ignored) {

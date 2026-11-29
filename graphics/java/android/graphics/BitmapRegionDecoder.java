@@ -83,7 +83,8 @@ public final class BitmapRegionDecoder {
         }
         if (DecodeGate.gates()) {
             // DiamaneOS: DecodeGate
-            return new BitmapRegionDecoder(GatedDecodes.region(data, offset, length));
+            final GatedDecodes.Region gated = GatedDecodes.region(data, offset, length);
+            return new BitmapRegionDecoder(gated);
         }
         return nativeNewInstance(data, offset, length);
     }
@@ -105,7 +106,8 @@ public final class BitmapRegionDecoder {
     public static BitmapRegionDecoder newInstance(
             @NonNull FileDescriptor fd, boolean isShareable) throws IOException {
         if (DecodeGate.gates() && !DecodeGate.exempt(fd)) {
-            return new BitmapRegionDecoder(GatedDecodes.region(fd)); // DiamaneOS: DecodeGate
+            final GatedDecodes.Region gated = GatedDecodes.region(fd); // DiamaneOS: DecodeGate
+            return new BitmapRegionDecoder(gated);
         }
         return nativeNewInstance(fd);
     }
@@ -124,7 +126,8 @@ public final class BitmapRegionDecoder {
             @NonNull ParcelFileDescriptor pfd) throws IOException {
         if (DecodeGate.gates() && !DecodeGate.exempt(pfd.getFileDescriptor())) {
             // DiamaneOS: DecodeGate
-            return new BitmapRegionDecoder(GatedDecodes.region(pfd.getFileDescriptor()));
+            final GatedDecodes.Region gated = GatedDecodes.region(pfd.getFileDescriptor());
+            return new BitmapRegionDecoder(gated);
         }
         return nativeNewInstance(pfd.getFileDescriptor());
     }
@@ -171,7 +174,8 @@ public final class BitmapRegionDecoder {
             return nativeNewInstance(
                     ((AssetManager.AssetInputStream) is).getNativeAsset());
         } else if (DecodeGate.gatesStream(is)) {
-            return new BitmapRegionDecoder(GatedDecodes.region(is)); // DiamaneOS: DecodeGate
+            final GatedDecodes.Region gated = GatedDecodes.region(is); // DiamaneOS: DecodeGate
+            return new BitmapRegionDecoder(gated);
         } else {
             // pass some temp storage down to the native code. 1024 is made up,
             // but should be large enough to avoid too many small calls back
@@ -207,7 +211,10 @@ public final class BitmapRegionDecoder {
     @NonNull
     public static BitmapRegionDecoder newInstance(@NonNull String pathName) throws IOException {
         // DiamaneOS: acquisition starts with this public operation's budget.
-        if (DecodeGate.gates()) return new BitmapRegionDecoder(GatedDecodes.region(pathName));
+        if (DecodeGate.gates()) {
+            final GatedDecodes.Region gated = GatedDecodes.region(pathName);
+            return new BitmapRegionDecoder(gated);
+        }
         BitmapRegionDecoder decoder = null;
         InputStream stream = null;
 

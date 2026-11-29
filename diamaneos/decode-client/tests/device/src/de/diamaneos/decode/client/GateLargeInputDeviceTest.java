@@ -215,6 +215,36 @@ public class GateLargeInputDeviceTest {
         } finally { assertTrue(file.delete()); }
     }
 
+    @Test public void repeatedRegionStreamsShareOneInputHold() throws Exception {
+        final File file = jpeg(false);
+        final android.graphics.BitmapRegionDecoder[] decoders = new android.graphics.BitmapRegionDecoder[10];
+        try {
+            DecodeGate.setForcedForTest(true);
+            DecodeGate.resetForTest();
+            DecodeGate.setWaitForTest(null);
+            // Ten live region decoders on separate InputStreams of one >32 MiB JPEG exceed both the per-app
+            // 64 MiB service hold and the 320 MiB process memory cap unless identical sealed copies are shared.
+            for (int i = 0; i < decoders.length; i++) {
+                try (FileInputStream in = new FileInputStream(file)) {
+                    decoders[i] = android.graphics.BitmapRegionDecoder.newInstance(in, false);
+                }
+                assertNotNull("region decoder " + i, decoders[i]);
+            }
+            final BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = 4;
+            for (int i = 0; i < decoders.length; i++) {
+                final Bitmap tile = decoders[i].decodeRegion(new android.graphics.Rect(0, 0, 512, 512), options);
+                assertNotNull("tile " + i, tile);
+                tile.recycle();
+            }
+        } finally {
+            for (android.graphics.BitmapRegionDecoder decoder : decoders) {
+                if (decoder != null) decoder.recycle();
+            }
+            assertTrue(file.delete());
+        }
+    }
+
     private static File ownedDiagnosticImage() throws Exception {
         final File directory = InstrumentationRegistry.getInstrumentation().getTargetContext().getExternalFilesDir(null);
         assertNotNull(directory);
