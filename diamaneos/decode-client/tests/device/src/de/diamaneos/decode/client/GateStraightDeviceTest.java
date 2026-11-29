@@ -93,6 +93,7 @@ public class GateStraightDeviceTest {
                     }
                     assertNotNull("gated wide straight", gated);
                     if (mode != 3) assertFalse("stock fixture is straight", stock.isPremultiplied());
+                    assertEquals("stock alpha presence", stock.hasAlpha(), gated.hasAlpha());
                     assertEquals("stock alpha outcome", stock.isPremultiplied(), gated.isPremultiplied());
                     assertEquals(stock.getConfig(), gated.getConfig());
                     assertEquals(stock.getColorSpace(), gated.getColorSpace());
@@ -106,19 +107,66 @@ public class GateStraightDeviceTest {
                         assertTrue("gated reused pixels invalidate their generation", gateGeneration != gated.getGenerationId());
                         assertTrue("old reused pixels were replaced", gated.getPixel(0, 0) != android.graphics.Color.MAGENTA);
                     }
-                    stockRead = mode == 3 ? stock.copy(storage, false) : stock;
-                    gatedRead = mode == 3 ? gated.copy(storage, false) : gated;
-                    assertNotNull(stockRead);
-                    assertNotNull(gatedRead);
+                    int absoluteDifference = 0;
+                    if (mode == 3) {
+                        // AOSP Readback::copyLayerInto cannot create a GPU render target for unpremultiplied hardware
+                        // bitmaps, leaving zeroed buffers. Verify matching HardwareBuffer formats directly, and compare
+                        // the opaque hardware reference bitmaps after warming HWUI's first-readback path.
+                        try (android.hardware.HardwareBuffer stockBuf = stock.getHardwareBuffer();
+                                android.hardware.HardwareBuffer gateBuf = gated.getHardwareBuffer()) {
+                            assertEquals("hardware buffer format", stockBuf.getFormat(), gateBuf.getFormat());
+                        }
+                        if (opaque != null) {
+                            assertNotNull(stockOpaque);
+                            assertNotNull(gatedOpaque);
+                            assertEquals(stockOpaque.getConfig(), gatedOpaque.getConfig());
+                            assertEquals(stockOpaque.hasAlpha(), gatedOpaque.hasAlpha());
+                            assertEquals(stockOpaque.isPremultiplied(), gatedOpaque.isPremultiplied());
+                            assertEquals(stockOpaque.getColorSpace(), gatedOpaque.getColorSpace());
+                            assertEquals(stockOpaque.getWidth(), gatedOpaque.getWidth());
+                            assertEquals(stockOpaque.getHeight(), gatedOpaque.getHeight());
+                            try (android.hardware.HardwareBuffer stockOpqBuf = stockOpaque.getHardwareBuffer();
+                                    android.hardware.HardwareBuffer gateOpqBuf = gatedOpaque.getHardwareBuffer()) {
+                                assertEquals("opaque hardware buffer format",
+                                        stockOpqBuf.getFormat(), gateOpqBuf.getFormat());
+                            }
+                            final Bitmap warmup = stockOpaque.copy(storage, false);
+                            if (warmup != null) warmup.recycle();
+                            stockOpaqueRead = stockOpaque.copy(storage, false);
+                            gatedOpaqueRead = gatedOpaque.copy(storage, false);
+                            assertNotNull(stockOpaqueRead);
+                            assertNotNull(gatedOpaqueRead);
+                            final ByteBuffer opaqueExpected = pixels(stockOpaqueRead);
+                            final ByteBuffer opaqueActual = pixels(gatedOpaqueRead);
+                            for (int y = 0; y < stockOpaqueRead.getHeight(); y++) {
+                                for (int x = 0; x < stockOpaqueRead.getWidth(); x++) {
+                                    final int sp = opaqueExpected.getInt(y * stockOpaqueRead.getRowBytes() + x * 4);
+                                    final int gp = opaqueActual.getInt(y * gatedOpaqueRead.getRowBytes() + x * 4);
+                                    for (int channel = 0; channel < 3; channel++) {
+                                        final int stockBase = (sp >>> (channel * 10)) & 1023;
+                                        final int gateBase = (gp >>> (channel * 10)) & 1023;
+                                        absoluteDifference = Math.max(absoluteDifference, Math.abs(stockBase - gateBase));
+                                        assertTrue("opaque hardware reference at " + x + "," + y + "/" + channel
+                                                + " expected=" + stockBase + " actual=" + gateBase,
+                                                Math.abs(stockBase - gateBase) <= 1);
+                                    }
+                                }
+                            }
+                        }
+                        Log.i("StraightFactoryProof", "kind=" + kind + " mode=" + mode
+                                + " sample/density=" + java.util.Arrays.toString(scale)
+                                + " opaqueReference=" + (opaque != null) + " absoluteMax=" + absoluteDifference);
+                        continue;
+                    }
+                    stockRead = stock;
+                    gatedRead = gated;
                     final ByteBuffer expected = pixels(stockRead), actual = pixels(gatedRead);
                     ByteBuffer opaqueExpected = null, opaqueActual = null;
                     if (opaque != null) {
                         assertNotNull(stockOpaque);
                         assertNotNull(gatedOpaque);
-                        stockOpaqueRead = mode == 3 ? stockOpaque.copy(storage, false) : stockOpaque;
-                        gatedOpaqueRead = mode == 3 ? gatedOpaque.copy(storage, false) : gatedOpaque;
-                        assertNotNull(stockOpaqueRead);
-                        assertNotNull(gatedOpaqueRead);
+                        stockOpaqueRead = stockOpaque;
+                        gatedOpaqueRead = gatedOpaque;
                         assertEquals(stockRead.getWidth(), stockOpaqueRead.getWidth());
                         assertEquals(stockRead.getHeight(), stockOpaqueRead.getHeight());
                         assertEquals(gatedRead.getWidth(), gatedOpaqueRead.getWidth());
@@ -126,7 +174,6 @@ public class GateStraightDeviceTest {
                         opaqueExpected = pixels(stockOpaqueRead);
                         opaqueActual = pixels(gatedOpaqueRead);
                     }
-                    int absoluteDifference = 0;
                     final HashSet<Integer> levels = new HashSet<>();
                     boolean hidden = false;
                     for (int y = 0; y < stockRead.getHeight(); y++) for (int x = 0; x < stockRead.getWidth(); x++) {
