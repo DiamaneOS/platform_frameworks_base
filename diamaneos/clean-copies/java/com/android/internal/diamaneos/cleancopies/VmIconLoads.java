@@ -861,8 +861,10 @@ public final class VmIconLoads {
         }
         final DecodeGate.Input input;
         try {
-            // A descriptor is copied by the load's end: a provider pipe that never ends frees this thread then.
-            input = afd != null ? DecodeGate.snapshot(afd, pending.end) : DecodeGate.snapshot(request.snapshot());
+            // A descriptor is copied by the load's end, or within LOAD_MS of now for an open that ended after it (its
+            // pixels still fill the icon in): a provider pipe that never ends frees this thread then.
+            input = afd != null ? DecodeGate.snapshot(afd, Math.max(pending.end, SystemClock.uptimeMillis() + LOAD_MS))
+                    : DecodeGate.snapshot(request.snapshot());
         } catch (IOException | android.graphics.DecodeMemory.NoRoomException | OutOfMemoryError e) {
             pending.finish(null, true, false, "bytes not handed over: " + e.getClass().getSimpleName());
             return;
