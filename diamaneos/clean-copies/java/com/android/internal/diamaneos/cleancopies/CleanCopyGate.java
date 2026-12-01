@@ -649,7 +649,10 @@ public final class CleanCopyGate implements ImageFileGate {
     public static void installForApp(Context appContext) {
         final ApplicationInfo ai = appContext.getApplicationInfo();
         final String name = appContext.getPackageName();
-        if (!gatedApp(ai, name)) {
+        // An isolated process (an isolated service of the app) runs with its own uid and none of the app's rights:
+        // it reaches no provider, no other app's file and no copy, so the gate could not work there, and an image
+        // decoded there gains less than the gate protects. It decodes as before.
+        if (android.os.Process.isIsolated() || !gatedApp(ai, name)) {
             return;
         }
         final int mode = CopyMiss.waits(name) ? MODE_LAUNCHER : MODE_ALL;
