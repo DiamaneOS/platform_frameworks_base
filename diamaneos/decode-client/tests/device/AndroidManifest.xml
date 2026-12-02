@@ -38,10 +38,16 @@
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
     <!-- The phone checks host a conversation widget of SystemUI (ProofWidgetHostActivity). -->
     <uses-permission android:name="android.permission.BIND_APPWIDGET" />
-    <!-- ClientContextDeviceTest makes a package context of another app. -->
+    <!-- ClientContextDeviceTest makes a package context of another app. GateProcessesDeviceTest reads the
+         application info of system apps with and without isolated services, and of the exempt ones. -->
     <queries>
         <package android:name="com.android.systemui" />
         <package android:name="de.diamaneos.archive.icon.fixture" />
+        <package android:name="com.android.settings" />
+        <package android:name="app.grapheneos.camera" />
+        <package android:name="app.vanadium.webview" />
+        <package android:name="com.android.shell" />
+        <package android:name="de.diamaneos.sanitizer" />
     </queries>
     <application>
         <activity android:name="de.diamaneos.decode.client.AudienceHomeActivity" android:exported="true">
