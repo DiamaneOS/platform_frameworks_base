@@ -364,7 +364,9 @@ constructor(
         val lampViewModel = remember { tallyLampStripViewModel.get() }
         val lockInk = remember { tallyLockInk.get() }
         val notificationsShown by
-            lampViewModel.lockScreenNotificationsShown.collectAsStateWithLifecycle()
+            lampViewModel.lockScreenNotificationsShown.collectAsStateWithLifecycle(
+                initialValue = false
+            )
         val showDateLine = !isTallyClock && notificationsShown
 
         key(currentContext) {
