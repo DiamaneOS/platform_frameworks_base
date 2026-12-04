@@ -21,6 +21,7 @@ import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Binder;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.util.ArrayMap;
 import android.util.Log;
 
@@ -37,7 +38,10 @@ import java.util.function.Consumer;
 public final class CrossWindowBlurListeners {
     private static final String TAG = "CrossWindowBlurListeners";
 
-    public static final boolean CROSS_WINDOW_BLUR_SUPPORTED = true;
+    // DiamaneOS: honor ro.surface_flinger.supports_background_blur so devices
+    // that turn off background blur do not run window blur compositing.
+    public static final boolean CROSS_WINDOW_BLUR_SUPPORTED =
+            SystemProperties.getBoolean("ro.surface_flinger.supports_background_blur", true);
 
     private static volatile CrossWindowBlurListeners sInstance;
     private static final Object sLock = new Object();
