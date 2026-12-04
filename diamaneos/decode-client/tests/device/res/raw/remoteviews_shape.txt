@@ -8,7 +8,6 @@ AttributeReflectionAction.DIMEN_RESOURCE = 1
 AttributeReflectionAction.STRING_RESOURCE = 3
 AttributeReflectionAction.mAttrId: int
 AttributeReflectionAction.mResourceType: int
-BaseReflectionAction.BITMAP = 12
 BaseReflectionAction.BLEND_MODE = 17
 BaseReflectionAction.BOOLEAN = 1
 BaseReflectionAction.BUNDLE = 13
@@ -27,21 +26,19 @@ BaseReflectionAction.LIST_CHAR_SEQUENCE = 20
 BaseReflectionAction.LONG = 5
 BaseReflectionAction.SHORT = 3
 BaseReflectionAction.STRING = 9
-BaseReflectionAction.URI = 11
 BaseReflectionAction.mMethodName: String
 BaseReflectionAction.mType: int
-BitmapCache.mBitmapHashes: SparseIntArray
-BitmapCache.mBitmapMemory: long
-BitmapCache.mBitmaps: ArrayList
-BitmapReflectionAction.mBitmap: Bitmap
-BitmapReflectionAction.mBitmapId: int
-BitmapReflectionAction.mMethodName: String
 ComplexUnitDimensionReflectionAction.mUnit: int
 ComplexUnitDimensionReflectionAction.mValue: float
 HierarchyRootData.mApplicationInfoCache: ApplicationInfoCache
-HierarchyRootData.mBitmapCache: BitmapCache
 HierarchyRootData.mClassCookies: Map
+HierarchyRootData.mImageCache: ImageCache
 HierarchyRootData.mRemoteCollectionCache: RemoteCollectionCache
+ImageCache.mBitmapMemory: long
+ImageCache.mEntries: ArrayList
+ImageCache.mLocalImageToId: HashMap
+ImageReflectionAction.mImageId: int
+ImageReflectionAction.mLocalImage: LocalImage
 LayoutParamAction.LAYOUT_HEIGHT = 9
 LayoutParamAction.LAYOUT_MARGIN_BOTTOM = 3
 LayoutParamAction.LAYOUT_MARGIN_END = 5
@@ -53,8 +50,11 @@ LayoutParamAction.LAYOUT_WIDTH = 8
 LayoutParamAction.mProperty: int
 LayoutParamAction.mValue: int
 LayoutParamAction.mValueType: int
-NightModeReflectionAction.mDarkValue: Object
-NightModeReflectionAction.mLightValue: Object
+LocalImage.mBitmap: Bitmap
+LocalImage.mIcon: Icon
+LocalImage.mIsConvertedFromBitmap: boolean
+NightModeAction.mDarkAction: Action
+NightModeAction.mLightAction: Action
 ReflectionAction.mValue: Object
 RemoteCollectionCache.mIdToUriMapping: SparseArray
 RemoteCollectionCache.mUriToCollectionMapping: Map
@@ -72,8 +72,8 @@ RemoteResponse.mInteractionType: int
 RemoteResponse.mPendingIntent: PendingIntent
 RemoteResponse.mViewIds: IntArray
 RemoteViews.ATTRIBUTE_REFLECTION_ACTION_TAG = 32
-RemoteViews.BITMAP_REFLECTION_ACTION_TAG = 12
 RemoteViews.COMPLEX_UNIT_DIMENSION_REFLECTION_ACTION_TAG = 25
+RemoteViews.IMAGE_REFLECTION_ACTION_TAG = 12
 RemoteViews.LAYOUT_PARAM_ACTION_TAG = 19
 RemoteViews.NIGHT_MODE_REFLECTION_ACTION_TAG = 30
 RemoteViews.REFLECTION_ACTION_TAG = 2
@@ -92,7 +92,6 @@ RemoteViews.SET_RADIO_GROUP_CHECKED = 27
 RemoteViews.SET_REMOTE_ADAPTER_TAG = 33
 RemoteViews.SET_REMOTE_COLLECTION_ITEMS_ADAPTER_TAG = 31
 RemoteViews.SET_REMOTE_INPUTS_ACTION_TAG = 18
-RemoteViews.SET_REMOTE_VIEW_ADAPTER_INTENT_TAG = 10
 RemoteViews.SET_RIPPLE_DRAWABLE_COLOR_TAG = 21
 RemoteViews.SET_VIEW_OUTLINE_RADIUS_TAG = 28
 RemoteViews.TEXT_VIEW_DRAWABLE_ACTION_TAG = 11
@@ -110,12 +109,12 @@ RemoteViews.mApplication: ApplicationInfo
 RemoteViews.mApplicationId: int
 RemoteViews.mApplicationInfoCache: ApplicationInfoCache
 RemoteViews.mApplyFlags: int
-RemoteViews.mBitmapCache: BitmapCache
 RemoteViews.mClassCookies: Map
 RemoteViews.mCollectionCache: RemoteCollectionCache
 RemoteViews.mFillInIntent: SparseArray
 RemoteViews.mHasDrawInstructions: boolean
 RemoteViews.mIdealSize: SizeF
+RemoteViews.mImageCache: ImageCache
 RemoteViews.mIsRoot: boolean
 RemoteViews.mLandscape: RemoteViews
 RemoteViews.mLayoutId: int
@@ -152,8 +151,6 @@ SetRemoteCollectionItemListAdapterAction.mIsReplacedIntoAction: boolean
 SetRemoteCollectionItemListAdapterAction.mItems: RemoteCollectionItems
 SetRemoteCollectionItemListAdapterAction.mServiceIntent: Intent
 SetRemoteInputsAction.mRemoteInputs: Parcelable[]
-SetRemoteViewsAdapterIntent.mIntent: Intent
-SetRemoteViewsAdapterIntent.mIsAsync: boolean
 SetRippleDrawableColor.mColorStateList: ColorStateList
 SetViewOutlinePreferredRadiusAction.mValue: int
 SetViewOutlinePreferredRadiusAction.mValueType: int
@@ -161,17 +158,12 @@ TextViewDrawableAction.mD1: int
 TextViewDrawableAction.mD2: int
 TextViewDrawableAction.mD3: int
 TextViewDrawableAction.mD4: int
-TextViewDrawableAction.mDrawablesLoaded: boolean
-TextViewDrawableAction.mI1: Icon
-TextViewDrawableAction.mI2: Icon
-TextViewDrawableAction.mI3: Icon
-TextViewDrawableAction.mI4: Icon
-TextViewDrawableAction.mId1: Drawable
-TextViewDrawableAction.mId2: Drawable
-TextViewDrawableAction.mId3: Drawable
-TextViewDrawableAction.mId4: Drawable
+TextViewDrawableAction.mHasIcons: boolean
+TextViewDrawableAction.mI1: LocalImage
+TextViewDrawableAction.mI2: LocalImage
+TextViewDrawableAction.mI3: LocalImage
+TextViewDrawableAction.mI4: LocalImage
 TextViewDrawableAction.mIsRelative: boolean
-TextViewDrawableAction.mUseIcons: boolean
 TextViewSizeAction.mSize: float
 TextViewSizeAction.mUnits: int
 ViewContentNavigation.mNext: boolean
@@ -190,12 +182,13 @@ class Action extends Object
 class ApplicationInfoCache extends Object
 class AttributeReflectionAction extends BaseReflectionAction
 class BaseReflectionAction extends Action
-class BitmapCache extends Object
-class BitmapReflectionAction extends Action
 class ComplexUnitDimensionReflectionAction extends BaseReflectionAction
 class HierarchyRootData extends Object
+class ImageCache extends Object
+class ImageReflectionAction extends BaseReflectionAction
 class LayoutParamAction extends Action
-class NightModeReflectionAction extends BaseReflectionAction
+class LocalImage extends Object
+class NightModeAction extends Action
 class ReflectionAction extends BaseReflectionAction
 class RemoteCollectionCache extends Object
 class RemoteCollectionItems extends Object
@@ -217,7 +210,6 @@ class SetPendingIntentTemplate extends Action
 class SetRadioGroupCheckedAction extends Action
 class SetRemoteCollectionItemListAdapterAction extends Action
 class SetRemoteInputsAction extends Action
-class SetRemoteViewsAdapterIntent extends Action
 class SetRippleDrawableColor extends Action
 class SetViewOutlinePreferredRadiusAction extends Action
 class TextViewDrawableAction extends Action
