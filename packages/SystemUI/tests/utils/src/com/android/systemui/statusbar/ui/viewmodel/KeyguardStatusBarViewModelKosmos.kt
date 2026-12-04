@@ -25,12 +25,21 @@ import com.android.systemui.shade.domain.interactor.shadeStatusBarComponentsInte
 import com.android.systemui.statusbar.domain.interactor.keyguardStatusBarInteractor
 import com.android.systemui.statusbar.phone.domain.interactor.shadeDarkIconInteractor
 import com.android.systemui.statusbar.pipeline.shared.domain.interactor.homeStatusBarIconBlockListInteractor
+import com.android.systemui.tally.lock.TallyLockInk
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 
 val Kosmos.keyguardStatusBarViewModelFactory by
     Kosmos.Fixture {
         object : KeyguardStatusBarViewModel.Factory {
-            override fun create() =
-                KeyguardStatusBarViewModel(
+            override fun create(): KeyguardStatusBarViewModel {
+                val ink =
+                    mock<TallyLockInk> {
+                        on { lightWallpaper } doReturn MutableStateFlow(false)
+                        on { isLightWallpaper } doReturn false
+                    }
+                return KeyguardStatusBarViewModel(
                     applicationCoroutineScope,
                     desktopInteractor,
                     sceneInteractor,
@@ -39,6 +48,8 @@ val Kosmos.keyguardStatusBarViewModelFactory by
                     shadeStatusBarComponentsInteractor,
                     shadeDarkIconInteractor,
                     homeStatusBarIconBlockListInteractor,
+                    { ink },
                 )
+            }
         }
     }

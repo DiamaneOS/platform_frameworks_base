@@ -22,8 +22,10 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardPreviewInteractor
 import com.android.systemui.keyguard.shared.model.ClockSizeSetting
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockPreviewConfig
+import com.android.systemui.shared.clocks.tally.TallyClocks.TALLY_CLOCK_ID
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.DIM_ALPHA
 import com.android.systemui.statusbar.ui.SystemBarUtilsProxy
+import com.android.systemui.tally.TallyShell
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -60,13 +62,20 @@ constructor(
     val previewAlpha = if (previewInteractor.shouldHighlightSelectedAffordance) DIM_ALPHA else 1.0f
 
     val shouldHideSmartspace: Flow<Boolean> =
-        combine(previewClockSize, clockInteractor.currentClockId) { size, clockId ->
-                when (size) {
-                    // TODO (b/284122375) This is temporary. We should use clockController
-                    //      .largeClock.config.hasCustomWeatherDataDisplay instead, but
-                    //      ClockRegistry.createCurrentClock is not reliable.
-                    ClockSizeSetting.DYNAMIC -> clockId == "DIGITAL_CLOCK_WEATHER"
-                    ClockSizeSetting.SMALL -> false
+        combine(previewClockSize, clockInteractor.currentClockId, clockViewModel.previewClock) {
+                size,
+                clockId,
+                previewClock ->
+                if (TallyShell.isEnabled && previewClock.config.id == TALLY_CLOCK_ID) {
+                    true
+                } else {
+                    when (size) {
+                        // TODO (b/284122375) This is temporary. We should use clockController
+                        //      .largeClock.config.hasCustomWeatherDataDisplay instead, but
+                        //      ClockRegistry.createCurrentClock is not reliable.
+                        ClockSizeSetting.DYNAMIC -> clockId == "DIGITAL_CLOCK_WEATHER"
+                        ClockSizeSetting.SMALL -> false
+                    }
                 }
             }
             .distinctUntilChanged()
