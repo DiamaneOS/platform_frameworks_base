@@ -17,7 +17,7 @@ public class WidevineProvisioningHostTest extends BaseHostJUnit4Test {
 
     @Test
     public void grapheneOsProxy() throws DeviceNotAvailableException {
-        checkServer("0", "widevineprovisioning.grapheneos.org");
+        checkServer("0", "widevineprovisioning.diamaneos.de");
     }
 
     @Test
