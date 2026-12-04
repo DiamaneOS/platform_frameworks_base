@@ -22,10 +22,15 @@ import com.android.systemui.bouncer.shared.constants.KeyguardBouncerConstants.Co
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
 import com.android.systemui.res.R.color
 import com.android.systemui.shade.ui.ShadeColors
+import com.android.systemui.tally.TallyShell
+import de.diamaneos.tally.R as TallyR
 
 object BouncerColors {
     @JvmStatic
     fun Context.surfaceColor(blurSupported: Boolean): Int {
+        if (TallyShell.isEnabled) {
+            return getColor(TallyR.color.tally_background)
+        }
         return if (blurSupported) {
             ShadeColors.shadePanel(context = this, blurSupported = blurSupported, withScrim = true)
         } else {
@@ -35,6 +40,9 @@ object BouncerColors {
 
     @JvmStatic
     fun Context.bouncerContainerColor(blurSupported: Boolean): Int {
+        if (TallyShell.isEnabled) {
+            return getColor(TallyR.color.tally_background)
+        }
         return if (blurSupported) {
             ShadeColors.shadePanel(context = this, blurSupported = blurSupported, withScrim = false)
         } else {
@@ -44,6 +52,9 @@ object BouncerColors {
 
     @JvmStatic
     fun Context.pinDigitBg(): Int {
+        if (TallyShell.isEnabled) {
+            return getColor(TallyR.color.tally_surface)
+        }
         return if (Flags.bouncerUiRevamp() && Flags.bouncerUiRevamp2()) {
             return SurfaceEffectColors.surfaceEffect1(context = this)
         } else {
@@ -53,6 +64,9 @@ object BouncerColors {
 
     @JvmStatic
     fun Context.pinActionBg(): Int {
+        if (TallyShell.isEnabled) {
+            return getColor(TallyR.color.tally_surface)
+        }
         return if (Flags.bouncerUiRevamp() && Flags.bouncerUiRevamp2()) {
             return getColor(color.pin_bouncer_action_button_bg)
         } else {
