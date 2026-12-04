@@ -56,7 +56,7 @@ import java.util.TreeSet;
 public class RemoteViewsShapeDeviceTest {
     private static final String RV = "android.widget.RemoteViews";
     // RemoteViews classes the walker goes into besides the actions: what a parceled layout can hold.
-    private static final Set<String> HOLDERS = Set.of("BitmapCache", "ApplicationInfoCache",
+    private static final Set<String> HOLDERS = Set.of("ImageCache", "LocalImage", "ApplicationInfoCache",
             "RemoteCollectionItems", "HierarchyRootData", "RemoteCollectionCache", "RemoteResponse");
 
     private final Context mContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
