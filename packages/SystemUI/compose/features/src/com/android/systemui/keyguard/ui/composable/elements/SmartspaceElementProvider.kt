@@ -26,12 +26,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,8 +62,10 @@ import com.android.systemui.keyguard.KeyguardUnlockAnimationController
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.ui.binder.KeyguardSliceViewBinder
 import com.android.systemui.keyguard.ui.viewmodel.AodBurnInViewModel
+import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardSmartspaceViewModel
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.plugins.BcSmartspaceDataPlugin
 import com.android.systemui.plugins.BcSmartspaceDataPlugin.SmartspaceTargetListener
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.Smartspace
@@ -71,8 +76,21 @@ import com.android.systemui.res.R
 import com.android.systemui.settings.DisplayTracker
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shared.R as sharedR
+import com.android.systemui.shared.clocks.tally.TallyClocks.TALLY_CLOCK_ID
 import com.android.systemui.statusbar.lockscreen.LockscreenSmartspaceController
 import com.android.systemui.statusbar.policy.ConfigurationController
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.lock.TallyAodStripView
+import com.android.systemui.tally.lock.TallyAodStripViewBinder
+import com.android.systemui.tally.lock.TallyLampStripView
+import com.android.systemui.tally.lock.TallyLampStripViewBinder
+import com.android.systemui.tally.lock.TallyLampStripViewModel
+import com.android.systemui.tally.lock.TallyLockDateView
+import com.android.systemui.tally.lock.TallyLockDateViewBinder
+import com.android.systemui.tally.lock.TallyLockInk
+import com.android.systemui.tally.lock.TallyLockSection
+import dagger.Lazy
+import java.util.Optional
 import javax.inject.Inject
 
 @SysUISingleton
@@ -91,7 +109,17 @@ constructor(
     private val displayTracker: DisplayTracker,
     private val keyguardInteractor: KeyguardInteractor,
     private val aodBurnInViewModel: AodBurnInViewModel,
+    private val keyguardClockViewModel: KeyguardClockViewModel,
+    private val tallyLockInk: Lazy<TallyLockInk>,
+    private val tallyLampStripViewModel: Lazy<TallyLampStripViewModel>,
+    private val smartspacePlugin: Optional<BcSmartspaceDataPlugin>,
 ) : LockscreenElementProvider {
+    private val useTallyLockStrip: Boolean by lazy {
+        TallyShell.isEnabled &&
+            TallyLockSection.Smartspace.of(smartspaceController.isEnabled, smartspacePlugin) !=
+                TallyLockSection.Smartspace.PLUGIN
+    }
+
     override val elements: List<MovableLockscreenElement> by lazy {
         listOf(
             DWAColumnElement(Smartspace.DWA.SmallClock.Column, isLargeClock = false),
@@ -116,7 +144,7 @@ constructor(
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
-            if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) {
+            if (useTallyLockStrip || !keyguardSmartspaceViewModel.isSmartspaceEnabled) {
                 return
             }
 
@@ -144,7 +172,7 @@ constructor(
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
-            if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) {
+            if (useTallyLockStrip || !keyguardSmartspaceViewModel.isSmartspaceEnabled) {
                 return
             }
 
@@ -211,6 +239,10 @@ constructor(
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
+            if (useTallyLockStrip) {
+                TallyLockStripContent()
+                return
+            }
             if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) {
                 return
             }
@@ -277,6 +309,10 @@ constructor(
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
+            if (useTallyLockStrip) {
+                TallyLockStripContent()
+                return
+            }
             val currentContext = LocalContext.current
             val sliceView =
                 remember(currentContext) {
@@ -317,6 +353,77 @@ constructor(
                         )
                         .nonAuthUI(),
             )
+        }
+    }
+
+    @Composable
+    private fun LockscreenScope<MovableElementContentScope>.TallyLockStripContent() {
+        val currentContext = LocalContext.current
+        val currentClock by keyguardClockViewModel.currentClock.collectAsStateWithLifecycle()
+        val isTallyClock = currentClock?.config?.id == TALLY_CLOCK_ID
+        val lampViewModel = remember { tallyLampStripViewModel.get() }
+        val lockInk = remember { tallyLockInk.get() }
+        val notificationsShown by
+            lampViewModel.lockScreenNotificationsShown.collectAsStateWithLifecycle()
+        val showDateLine = !isTallyClock && notificationsShown
+
+        key(currentContext) {
+            val stripView = remember(currentContext) { TallyLampStripView(currentContext) }
+            val aodStripView = remember(currentContext) { TallyAodStripView(currentContext) }
+            DisposableEffect(stripView, aodStripView) {
+                val stripHandle =
+                    TallyLampStripViewBinder.bind(
+                        stripView,
+                        lampViewModel,
+                        keyguardInteractor,
+                        configurationController,
+                        lockInk,
+                    )
+                val aodHandle =
+                    TallyAodStripViewBinder.bind(
+                        aodStripView,
+                        lampViewModel,
+                        keyguardInteractor,
+                        aodBurnInViewModel,
+                        configurationController,
+                    )
+                onDispose {
+                    stripHandle.dispose()
+                    aodHandle.dispose()
+                }
+            }
+
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).nonAuthUI()) {
+                if (showDateLine) {
+                    val dateView = remember(currentContext) { TallyLockDateView(currentContext) }
+                    DisposableEffect(dateView) {
+                        val dateHandle =
+                            TallyLockDateViewBinder.bind(
+                                dateView,
+                                lampViewModel,
+                                keyguardInteractor,
+                                aodBurnInViewModel,
+                                configurationController,
+                                lockInk,
+                            )
+                        onDispose { dateHandle.dispose() }
+                    }
+                    LookaheadAndroidView(factory = { dateView }, modifier = Modifier.fillMaxWidth())
+                }
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth().padding(top = if (isTallyClock) 36.dp else 4.dp)
+                ) {
+                    LookaheadAndroidView(
+                        factory = { stripView },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    LookaheadAndroidView(
+                        factory = { aodStripView },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
     }
 

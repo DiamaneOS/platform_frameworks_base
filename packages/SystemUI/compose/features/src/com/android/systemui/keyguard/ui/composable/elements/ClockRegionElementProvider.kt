@@ -56,6 +56,8 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenSc
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope.Companion.LockscreenElement
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shared.clocks.tally.TallyClocks.TALLY_CLOCK_ID
+import com.android.systemui.tally.TallyShell
 import dagger.Lazy
 import javax.inject.Inject
 
@@ -80,6 +82,8 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
+            val currentClock by keyguardClockViewModel.currentClock.collectAsStateWithLifecycle()
+            val isTallyClock = TallyShell.isEnabled && currentClock?.config?.id == TALLY_CLOCK_ID
             val shouldDateWeatherBeBelowSmallClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowSmallClock
                     .collectAsStateWithLifecycle()
@@ -97,14 +101,20 @@ constructor(
                     modifier = Modifier.padding(top = clockTopPadding),
                 ) {
                     with(LocalDensity.current) {
+                        val clockHeightModifier =
+                            if (isTallyClock) {
+                                Modifier.heightIn(min = clockBounds.height.toDp())
+                            } else {
+                                Modifier.heightIn(
+                                    min = clockBounds.height.toDp(),
+                                    max = dimensionResource(clocksR.dimen.small_clock_height),
+                                )
+                            }
                         LockscreenElement(
                             Clock.Small,
                             Modifier.padding(horizontal = clockXPadding)
                                 .widthIn(min = clockBounds.width.toDp())
-                                .heightIn(
-                                    min = clockBounds.height.toDp(),
-                                    max = dimensionResource(clocksR.dimen.small_clock_height),
-                                ),
+                                .then(clockHeightModifier),
                         )
                     }
 
@@ -138,12 +148,39 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
+            val currentClock by keyguardClockViewModel.currentClock.collectAsStateWithLifecycle()
+            val isTallyClock = TallyShell.isEnabled && currentClock?.config?.id == TALLY_CLOCK_ID
             val shouldDateWeatherBeBelowLargeClock: Boolean by
                 keyguardClockViewModel.shouldDateWeatherBeBelowLargeClock
                     .collectAsStateWithLifecycle()
             val clockBounds: VRectF by
                 keyguardClockViewModel.clockEventController.largeClockBounds
                     .collectAsStateWithLifecycle()
+
+            if (isTallyClock) {
+                val clockXPadding = dimensionResource(clocksR.dimen.small_clock_horizontal_padding)
+                val clockTopPadding = dimensionResource(R.dimen.keyguard_clock_top_margin)
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.Top,
+                    modifier = Modifier.fillMaxSize().padding(top = clockTopPadding),
+                ) {
+                    with(LocalDensity.current) {
+                        LockscreenElement(
+                            Clock.Large,
+                            Modifier.padding(horizontal = clockXPadding)
+                                .widthIn(min = clockBounds.width.toDp())
+                                .heightIn(min = clockBounds.height.toDp()),
+                        )
+                    }
+                    if (keyguardSmartspaceViewModel.isSmartspaceEnabled) {
+                        LockscreenElement(Smartspace.Cards)
+                    } else if (Flags.flexiglassAospSliceView()) {
+                        LockscreenElement(Smartspace.SliceView)
+                    }
+                }
+                return
+            }
 
             Column(
                 horizontalAlignment = Alignment.Start,
