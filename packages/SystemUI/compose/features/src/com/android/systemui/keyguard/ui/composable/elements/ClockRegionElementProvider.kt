@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.Flags
@@ -56,6 +57,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenSc
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope.Companion.LockscreenElement
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shared.clocks.tally.TallyClocks
 import com.android.systemui.shared.clocks.tally.TallyClocks.TALLY_CLOCK_ID
 import com.android.systemui.tally.TallyShell
 import dagger.Lazy
@@ -91,31 +93,33 @@ constructor(
                 keyguardClockViewModel.clockEventController.smallClockBounds
                     .collectAsStateWithLifecycle()
 
-            val clockXPadding = dimensionResource(clocksR.dimen.small_clock_horizontal_padding)
+            val clockXPadding =
+                if (isTallyClock) 2.dp
+                else dimensionResource(clocksR.dimen.small_clock_horizontal_padding)
             val smartspaceXPadding = dimensionResource(R.dimen.smartspace_padding_horizontal)
-            val clockTopPadding = dimensionResource(R.dimen.keyguard_clock_top_margin)
+            val clockTopPadding =
+                if (isTallyClock) TallyClocks.TOP_MARGIN_DP.dp
+                else dimensionResource(R.dimen.keyguard_clock_top_margin)
 
             Column {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = clockTopPadding),
                 ) {
-                    with(LocalDensity.current) {
-                        val clockHeightModifier =
-                            if (isTallyClock) {
-                                Modifier.heightIn(min = clockBounds.height.toDp())
-                            } else {
-                                Modifier.heightIn(
-                                    min = clockBounds.height.toDp(),
-                                    max = dimensionResource(clocksR.dimen.small_clock_height),
-                                )
-                            }
-                        LockscreenElement(
-                            Clock.Small,
-                            Modifier.padding(horizontal = clockXPadding)
-                                .widthIn(min = clockBounds.width.toDp())
-                                .then(clockHeightModifier),
-                        )
+                    if (isTallyClock) {
+                        LockscreenElement(Clock.Small, Modifier.padding(horizontal = clockXPadding))
+                    } else {
+                        with(LocalDensity.current) {
+                            LockscreenElement(
+                                Clock.Small,
+                                Modifier.padding(horizontal = clockXPadding)
+                                    .widthIn(min = clockBounds.width.toDp())
+                                    .heightIn(
+                                        min = clockBounds.height.toDp(),
+                                        max = dimensionResource(clocksR.dimen.small_clock_height),
+                                    ),
+                            )
+                        }
                     }
 
                     if (!shouldDateWeatherBeBelowSmallClock) {
@@ -158,21 +162,13 @@ constructor(
                     .collectAsStateWithLifecycle()
 
             if (isTallyClock) {
-                val clockXPadding = dimensionResource(clocksR.dimen.small_clock_horizontal_padding)
-                val clockTopPadding = dimensionResource(R.dimen.keyguard_clock_top_margin)
                 Column(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.Top,
-                    modifier = Modifier.fillMaxSize().padding(top = clockTopPadding),
+                    modifier =
+                        Modifier.fillMaxSize().padding(top = TallyClocks.TOP_MARGIN_DP.dp),
                 ) {
-                    with(LocalDensity.current) {
-                        LockscreenElement(
-                            Clock.Large,
-                            Modifier.padding(horizontal = clockXPadding)
-                                .widthIn(min = clockBounds.width.toDp())
-                                .heightIn(min = clockBounds.height.toDp()),
-                        )
-                    }
+                    LockscreenElement(Clock.Large, Modifier.padding(horizontal = 2.dp))
                     if (keyguardSmartspaceViewModel.isSmartspaceEnabled) {
                         LockscreenElement(Smartspace.Cards)
                     } else if (Flags.flexiglassAospSliceView()) {
