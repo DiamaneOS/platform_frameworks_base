@@ -25,6 +25,7 @@ import com.android.systemui.desktop.domain.interactor.desktopInteractor
 import com.android.systemui.display.data.repository.displaySubcomponentPerDisplayRepository
 import com.android.systemui.kairos.kairos
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.plugins.activityStarter
 import com.android.systemui.scene.domain.interactor.dualShadeEducationInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
@@ -33,6 +34,7 @@ import com.android.systemui.shade.domain.interactor.shadeInteractor
 import com.android.systemui.statusbar.phone.domain.interactor.shadeDarkIconInteractor
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.batteryViewModelAlwaysShowPercentFactory
+import com.android.systemui.statusbar.pipeline.mobile.data.repository.WifiCallingRepository
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.fakeCarrierTextInteractor
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.mobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.mobileIconsViewModel
@@ -54,6 +56,7 @@ val Kosmos.shadeHeaderViewModelFactory: ShadeHeaderViewModel.Factory by Kosmos.F
                 carrierTextInteractor = fakeCarrierTextInteractor,
                 shadeDarkIconInteractor = shadeDarkIconInteractor,
                 mobileIconsInteractor = mobileIconsInteractor,
+                wifiCallingRepository = WifiCallingRepository(applicationContext, testDispatcher),
                 mobileIconsViewModel = { mobileIconsViewModel },
                 privacyChipInteractor = privacyChipInteractor,
                 perDisplaySubcomponentRepo = displaySubcomponentPerDisplayRepository,
