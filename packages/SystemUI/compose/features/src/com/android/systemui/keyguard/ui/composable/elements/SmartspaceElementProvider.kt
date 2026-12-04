@@ -395,7 +395,16 @@ constructor(
                 }
             }
 
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).nonAuthUI()) {
+            // LockscreenUpperRegionElementProvider already applies 16 dp side padding in narrow
+            // layout, so 8 dp here aligns the strip to Tally's 24 dp side margin (matching the
+            // clock's date inset).
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .padding(bottom = 12.dp)
+                        .nonAuthUI()
+            ) {
                 if (showDateLine) {
                     val dateView = remember(currentContext) { TallyLockDateView(currentContext) }
                     DisposableEffect(dateView) {

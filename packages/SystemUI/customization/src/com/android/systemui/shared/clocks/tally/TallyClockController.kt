@@ -388,6 +388,10 @@ class TallyClockFaceController(
 class TallyClockFaceLayout(view: View, private val isLarge: Boolean, private val startDp: Float) :
     DefaultClockFaceLayout(view) {
 
+    // Tally's small face keeps its own natural height instead of filling the upper lockscreen
+    // region when ClockRegionElementProvider lifts the 86 dp stock small-clock cap.
+    override val smallClockWrapContentHeight: Boolean = true
+
     override fun applyConstraints(constraints: ConstraintSet): ConstraintSet {
         super.applyConstraints(constraints)
         return constraints.apply {

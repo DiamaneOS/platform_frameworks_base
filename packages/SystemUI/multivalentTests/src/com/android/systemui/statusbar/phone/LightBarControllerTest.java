@@ -58,6 +58,7 @@ import com.android.systemui.statusbar.data.repository.FakeStatusBarModePerDispla
 import com.android.systemui.Flags;
 import com.android.systemui.statusbar.layout.BoundsPair;
 import com.android.systemui.statusbar.policy.BatteryController;
+import com.android.systemui.tally.lock.TallyLockInk;
 
 import kotlinx.coroutines.test.TestScope;
 
@@ -98,6 +99,7 @@ public class LightBarControllerTest extends SysuiTestCase {
                 mLightBarTransitionsController);
         NavigationModeController navigationModeController = mock(NavigationModeController.class);
 
+        TallyLockInk tallyLockInk = mock(TallyLockInk.class);
         mLightBarController = new LightBarControllerImpl(
                 mContext.getDisplayId(),
                 mTestScope,
@@ -107,7 +109,8 @@ public class LightBarControllerTest extends SysuiTestCase {
                 mStatusBarModeRepository,
                 mock(DumpManager.class),
                 mTestScope.getCoroutineContext(),
-                mock(BiometricUnlockController.class));
+                mock(BiometricUnlockController.class),
+                () -> tallyLockInk);
         mLightBarController.start();
     }
 
