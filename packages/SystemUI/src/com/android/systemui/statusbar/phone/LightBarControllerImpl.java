@@ -44,9 +44,12 @@ import com.android.systemui.statusbar.data.model.StatusBarAppearance;
 import com.android.systemui.statusbar.data.repository.StatusBarModePerDisplayRepository;
 import com.android.systemui.statusbar.layout.BoundsPair;
 import com.android.systemui.statusbar.policy.BatteryController;
+import com.android.systemui.tally.TallyShell;
+import com.android.systemui.tally.lock.TallyLockInk;
 import com.android.systemui.util.Compile;
 import com.android.systemui.util.kotlin.JavaAdapterKt;
 
+import dagger.Lazy;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
@@ -79,6 +82,8 @@ public class LightBarControllerImpl implements
     private final StatusBarModePerDisplayRepository mStatusBarModeRepository;
     private final CoroutineContext mMainContext;
     private final BiometricUnlockController mBiometricUnlockController;
+    private final Lazy<TallyLockInk> mTallyLockInk;
+    private final Runnable mTallyLockInkListener = this::onTallyLockInkChanged;
 
     private LightBarTransitionsController mNavigationBarController;
     private @Appearance int mAppearance;
@@ -140,7 +145,8 @@ public class LightBarControllerImpl implements
             @Assisted StatusBarModePerDisplayRepository statusBarModeRepository,
             DumpManager dumpManager,
             @Main CoroutineContext mainContext,
-            BiometricUnlockController biometricUnlockController) {
+            BiometricUnlockController biometricUnlockController,
+            Lazy<TallyLockInk> tallyLockInk) {
         mCoroutineScope = coroutineScope;
         mStatusBarIconController = (SysuiDarkIconDispatcher) darkIconDispatcher;
         mBatteryController = batteryController;
@@ -149,6 +155,7 @@ public class LightBarControllerImpl implements
         mStatusBarModeRepository = statusBarModeRepository;
         mMainContext = mainContext;
         mBiometricUnlockController = biometricUnlockController;
+        mTallyLockInk = tallyLockInk;
         String dumpableNameSuffix =
                 displayId == Display.DEFAULT_DISPLAY ? "" : String.valueOf(displayId);
         mDumpableName = getClass().getSimpleName() + dumpableNameSuffix;
@@ -159,6 +166,9 @@ public class LightBarControllerImpl implements
         mDumpManager.registerCriticalDumpable(mDumpableName, this);
         mBatteryController.addCallback(this);
         mNavigationMode = mNavModeController.addListener(this);
+        if (TallyShell.isEnabled()) {
+            mTallyLockInk.get().addListener(mTallyLockInkListener);
+        }
         JavaAdapterKt.collectFlow(
                 mCoroutineScope,
                 mMainContext,
@@ -171,6 +181,15 @@ public class LightBarControllerImpl implements
         mDumpManager.unregisterDumpable(mDumpableName);
         mBatteryController.removeCallback(this);
         mNavModeController.removeListener(this);
+        if (TallyShell.isEnabled()) {
+            mTallyLockInk.get().removeListener(mTallyLockInkListener);
+        }
+    }
+
+    private void onTallyLockInkChanged() {
+        if (mAppearanceRegions.length == 0) {
+            updateStatus(mAppearanceRegions);
+        }
     }
 
     @Override
@@ -397,6 +416,14 @@ public class LightBarControllerImpl implements
 
     private void updateStatus(AppearanceRegion[] appearanceRegions) {
         final int numStacks = appearanceRegions.length;
+        if (numStacks == 0 && TallyShell.isEnabled() && mTallyLockInk.get().isLightWallpaper()) {
+            // Tally: on the lock screen no app window supplies an appearance region, so keep the
+            // home status bar aligned with the lock wallpaper's ink instead of flipping it white
+            // until the launcher reports its appearance after unlock.
+            mStatusBarIconController.setIconsDarkArea(null);
+            mStatusBarIconController.getTransitionsController().setIconsDark(true, false);
+            return;
+        }
         final ArrayList<Rect> lightBarBounds = new ArrayList<>();
 
         for (int i = 0; i < numStacks; i++) {
