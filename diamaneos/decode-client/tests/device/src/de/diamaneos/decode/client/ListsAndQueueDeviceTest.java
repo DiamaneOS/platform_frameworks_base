@@ -93,8 +93,13 @@ public class ListsAndQueueDeviceTest {
 
     @Test
     public void remoteAdapterConversion_isOnInThisBuild() {
-        // The hub's list path relies on it (the build checks it too).
-        assertTrue(android.appwidget.flags.Flags.remoteAdapterConversion());
+        // Android 17 QPR2 finalized remoteAdapterConversion and removed the legacy action.
+        try {
+            Class.forName("android.widget.RemoteViews$SetRemoteViewsAdapterIntent");
+            org.junit.Assert.fail("legacy SetRemoteViewsAdapterIntent should be removed in QPR2");
+        } catch (ClassNotFoundException expected) {
+            // Expected on Android 17 QPR2+.
+        }
     }
 
     @Test
@@ -109,25 +114,6 @@ public class ListsAndQueueDeviceTest {
         final RemoteViews anyIntent = new RemoteViews(mPackage, R.layout.vm_test_probe);
         anyIntent.setIntent(R.id.vm_probe, "setSomething", service);
         assertNull(NoImageViews.withoutImages(anyIntent));
-        // The old action itself (tag 10), which the public API no longer makes with the flag on.
-        final RemoteViews legacy = new RemoteViews(mPackage, R.layout.vm_test_probe);
-        Object action;
-        Method addAction;
-        try {
-            final Class<?> cls = Class.forName("android.widget.RemoteViews$SetRemoteViewsAdapterIntent");
-            final Constructor<?> ctor = cls.getDeclaredConstructor(RemoteViews.class, int.class, Intent.class);
-            ctor.setAccessible(true);
-            action = ctor.newInstance(legacy, R.id.vm_probe, service);
-            addAction = RemoteViews.class.getDeclaredMethod("addAction",
-                    Class.forName("android.widget.RemoteViews$Action"));
-            addAction.setAccessible(true);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            assumeTrue("the old action cannot be made here: " + e, false);
-            return;
-        }
-        addAction.invoke(legacy, action);
-        assertNull(NoImageViews.withoutImages(legacy));
-        assertNull(prepare(widget(), legacy));
     }
 
     // views with a list in the form real widgets send it: the action names an entry of the collection cache, whose
