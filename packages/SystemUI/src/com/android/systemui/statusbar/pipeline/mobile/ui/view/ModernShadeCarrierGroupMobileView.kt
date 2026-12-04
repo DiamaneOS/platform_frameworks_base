@@ -62,8 +62,11 @@ class ModernShadeCarrierGroupMobileView(context: Context, attrs: AttributeSet?) 
     var subId: Int = -1
 
     private lateinit var binding: ModernShadeCarrierGroupMobileViewBinding
+    private var wifiCallingBinding: DisposableHandle? = null
 
     fun cleanUp() {
+        wifiCallingBinding?.dispose()
+        wifiCallingBinding = null
         binding.dispose()
     }
 
@@ -84,11 +87,13 @@ class ModernShadeCarrierGroupMobileView(context: Context, attrs: AttributeSet?) 
      * view's SIM is registered for calls over Wi-Fi.
      */
     fun bindWifiCalling(isWifiCalling: Flow<Boolean>) {
-        repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                isWifiCalling.collect { wifiCallingIcon.isVisible = it }
+        wifiCallingBinding?.dispose()
+        wifiCallingBinding =
+            repeatWhenAttached {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    isWifiCalling.collect { wifiCallingIcon.isVisible = it }
+                }
             }
-        }
     }
 
     override fun toString(): String {
