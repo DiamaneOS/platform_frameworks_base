@@ -1071,7 +1071,9 @@ public final class NotificationImageGate {
         }
     }
 
-    // The app's own layout, its images re-made in place, or null when it has to be dropped.
+    // The app's own layout, deep-copied so QPR2's shared ImageCache in RemoteViews.clone never
+    // mutates the original notification, its images re-made in place, or null when it has to be
+    // dropped.
     private RemoteViews layout(RemoteViews views) {
         if (views == null) {
             return null;
@@ -1079,7 +1081,8 @@ public final class NotificationImageGate {
         if (mStrip || mTemplateOnly || !mLayoutsAllowed) {
             return null;
         }
-        return RemoteViewsImages.convert(views, mLayoutImages) ? views : null;
+        final RemoteViews copy = RemoteViewsImages.deepCopy(views);
+        return RemoteViewsImages.convert(copy, mLayoutImages) ? copy : null;
     }
 
     /** The images inside the app's layouts: every one counted against the layout caps. */
