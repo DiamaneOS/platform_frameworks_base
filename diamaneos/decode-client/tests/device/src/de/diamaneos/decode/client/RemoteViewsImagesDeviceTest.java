@@ -1094,7 +1094,11 @@ public class RemoteViewsImagesDeviceTest {
     public void layoutResourceIcons_cappedBeforeInflation_andTimed() throws Exception {
         final RemoteViews views = new RemoteViews(mPackage, R.layout.vm_test_probe);
         for (int i = 0; i < 200; i++) {
-            views.setImageViewIcon(R.id.vm_probe, Icon.createWithResource(mPackage, R.drawable.vm_test_vector));
+            // Distinct inset scales prevent QPR2 RemoteViews.ImageCache from deduplicating all
+            // 200 entries into one LocalImage, exercising the per-notification resource icon cap.
+            views.setImageViewIcon(R.id.vm_probe,
+                    Icon.createWithResourceAdaptiveDrawable(
+                            mPackage, R.drawable.vm_test_vector, false, i * 0.001f));
         }
         final Notification original = new Notification.Builder(mContext, "test")
                 .setSmallIcon(FRAMEWORK_ICON)
