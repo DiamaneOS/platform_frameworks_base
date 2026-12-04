@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -111,6 +112,8 @@ import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrol
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationTransitionThresholds.EXPANSION_FOR_MAX_SCRIM_ALPHA
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
+import com.android.systemui.tally.TallyShell
+import de.diamaneos.tally.R as TallyR
 import kotlin.math.max
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -640,8 +643,19 @@ fun ContentScope.NestedScrollingNotificationPanel(
         },
         background = {
             // NotificationPanel background
-            val scrimBackgroundColor = LocalAndroidColorScheme.current.surfaceEffect0
-            val scrimCornerRadius = dimensionResource(R.dimen.notification_scrim_corner_radius)
+            val isTally = TallyShell.isEnabled
+            val scrimBackgroundColor =
+                if (isTally) {
+                    colorResource(TallyR.color.tally_background)
+                } else {
+                    LocalAndroidColorScheme.current.surfaceEffect0
+                }
+            val scrimCornerRadius =
+                if (isTally) {
+                    0.dp
+                } else {
+                    dimensionResource(R.dimen.notification_scrim_corner_radius)
+                }
             Box(
                 modifier =
                     // Use onPlaced/onUnplaced instead of onGloballyPositioned to avoid
@@ -671,7 +685,11 @@ fun ContentScope.NestedScrollingNotificationPanel(
                                 color = { scrimBackgroundColor },
                                 shape = {
                                     val cornerRadius =
-                                        animatedScrimCornerRadius?.invoke() ?: scrimCornerRadius
+                                        if (isTally) {
+                                            0.dp
+                                        } else {
+                                            animatedScrimCornerRadius?.invoke() ?: scrimCornerRadius
+                                        }
                                     scrimRounding.value.toRoundedCornerShape(cornerRadius)
                                 },
                             )

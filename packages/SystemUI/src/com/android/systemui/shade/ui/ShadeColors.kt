@@ -34,6 +34,10 @@ object ShadeColors {
      */
     @JvmStatic
     fun shadePanel(context: Context, blurSupported: Boolean, withScrim: Boolean): Int {
+        // Tally: the shade is always one sheet in the page background, whatever the blur state.
+        if (TallyShell.isEnabled) {
+            return context.getColor(TallyR.color.tally_background)
+        }
         return if (blurSupported) {
             if (withScrim) {
                 ColorUtils.compositeColors(
@@ -43,9 +47,6 @@ object ShadeColors {
             } else {
                 panelColor(context, true)
             }
-        } else if (TallyShell.isEnabled) {
-            // Tally: without blur the shade is one sheet in the page background, not a palette tone.
-            context.getColor(TallyR.color.tally_background)
         } else {
             panelColor(context, false)
         }
@@ -53,6 +54,10 @@ object ShadeColors {
 
     @JvmStatic
     fun notificationScrim(context: Context, blurSupported: Boolean): Int {
+        // Tally: notifications sit on the same sheet as the tiles, whatever the blur state.
+        if (TallyShell.isEnabled) {
+            return context.getColor(TallyR.color.tally_background)
+        }
         return if (blurSupported) {
             notificationScrimStandard(context)
         } else {
