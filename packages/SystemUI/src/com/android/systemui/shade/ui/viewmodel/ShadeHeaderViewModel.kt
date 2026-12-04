@@ -52,6 +52,7 @@ import com.android.systemui.statusbar.phone.domain.interactor.ShadeDarkIconInter
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.CarrierTextInteractor
+import com.android.systemui.statusbar.pipeline.mobile.data.repository.WifiCallingRepository
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModelKairos
@@ -66,6 +67,7 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -81,6 +83,7 @@ constructor(
     carrierTextInteractor: CarrierTextInteractor,
     shadeDarkIconInteractor: ShadeDarkIconInteractor,
     mobileIconsInteractor: MobileIconsInteractor,
+    private val wifiCallingRepository: WifiCallingRepository,
     val mobileIconsViewModel: dagger.Lazy<MobileIconsViewModel>,
     val collapsedShadeHeaderStatusIconBlocklistInteractor:
         ShadeHeaderStatusIconBlocklistInteractor.Collapsed,
@@ -258,6 +261,9 @@ constructor(
             transitionKey = SlightlyFasterShadeTransition,
         )
     }
+
+    /** DiamaneOS: whether [subId] is registered for calls over Wi-Fi. */
+    fun wifiCalling(subId: Int): Flow<Boolean> = wifiCallingRepository.isRegistered(subId)
 
     /** Notifies that the shadeCarrierGroup was clicked. */
     fun onShadeCarrierGroupClicked() {
