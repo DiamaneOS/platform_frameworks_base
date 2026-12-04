@@ -34,6 +34,9 @@ import com.android.systemui.statusbar.phone.domain.interactor.ShadeDarkIconInter
 import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarIconBlockListInteractor
 import com.android.systemui.statusbar.pipeline.shared.ui.model.SystemInfoCombinedVisibilityModel
 import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.lock.TallyLockInk
+import dagger.Lazy
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +65,7 @@ constructor(
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
     darkIconInteractor: ShadeDarkIconInteractor,
     val statusBarIconBlockListInteractor: HomeStatusBarIconBlockListInteractor,
+    tallyLockInk: Lazy<TallyLockInk>,
 ) : HydratedActivatable(enableEnqueuedActivations = true) {
 
     val useDesktopStatusBar: Boolean by
@@ -81,11 +85,23 @@ constructor(
                 !isDozing
         }
 
+    // Tally: the shade window's dark-icon flow follows the dark-wallpaper theme, so Compose
+    // status icons on the lock screen read TallyLockInk to match the lock wallpaper's ink.
     val isAreaDark: IsAreaDark by
-        darkIconInteractor.isShadeAreaDark.hydratedStateOf(
-            traceName = "areaDark",
-            initialValue = IsAreaDark { true },
-        )
+        (if (TallyShell.isEnabled) {
+                tallyLockInk.get().lightWallpaper.map { isLight -> IsAreaDark { !isLight } }
+            } else {
+                darkIconInteractor.isShadeAreaDark
+            })
+            .hydratedStateOf(
+                traceName = "areaDark",
+                initialValue =
+                    if (TallyShell.isEnabled) {
+                        IsAreaDark { !tallyLockInk.get().isLightWallpaper }
+                    } else {
+                        IsAreaDark { true }
+                    },
+            )
 
     private val systemEventAnimationState: Flow<SystemEventAnimationState> =
         shadeStatusBarComponentsInteractor.systemStatusEventAnimationInteractor.flatMapLatest {
