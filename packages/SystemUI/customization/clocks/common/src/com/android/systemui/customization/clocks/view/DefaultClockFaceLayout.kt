@@ -64,6 +64,7 @@ open class DefaultClockFaceLayout(val view: View) : ClockFaceLayout {
     // assumption, which can cause runtime crashes.
     var smallClockModifier: () -> Modifier = { Modifier }
     var largeClockModifier: () -> Modifier = { Modifier }
+    open val smallClockWrapContentHeight: Boolean = false
 
     override val elements: List<ClockElement> by lazy { listOf(clockElement) }
     val clockElement: ClockElement by lazy {
@@ -98,11 +99,13 @@ open class DefaultClockFaceLayout(val view: View) : ClockFaceLayout {
                 view.textDirection = View.TEXT_DIRECTION_LTR
             }
 
+            val sizeModifier =
+                if (smallClockWrapContentHeight) Modifier.wrapContentSize()
+                else Modifier.wrapContentWidth().fillMaxHeight()
             invalidate =
                 clockView(
                     view,
-                    Modifier.wrapContentWidth()
-                        .fillMaxHeight()
+                    sizeModifier
                         .then(smallClockModifier())
                         .burnInAware(isClock = true)
                         .nonAuthUI(),
