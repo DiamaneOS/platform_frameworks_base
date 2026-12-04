@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -92,6 +93,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -127,6 +129,9 @@ import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
 import com.android.systemui.securelockdevice.ui.composable.SecureLockDeviceContent
 import com.android.systemui.statusbar.phone.SystemUIDialog
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.lock.TallyBouncerType
+import de.diamaneos.tally.R as TallyR
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
@@ -756,10 +761,22 @@ private fun StatusMessage(viewModel: BouncerMessageViewModel, modifier: Modifier
 
 @Composable
 private fun StatusMessagePrimaryText(text: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val tallyFont =
+        remember(context, configuration) {
+            if (TallyShell.isEnabled) {
+                FontFamily(
+                    TallyBouncerType.typeface(context, TallyR.style.TextAppearance_Tally_Title)
+                )
+            } else {
+                null
+            }
+        }
     Text(
         text = text,
         color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleLargeEmphasized,
+        style = MaterialTheme.typography.titleLargeEmphasized.merge(fontFamily = tallyFont),
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -768,10 +785,22 @@ private fun StatusMessagePrimaryText(text: String, modifier: Modifier = Modifier
 
 @Composable
 private fun StatusMessageSecondaryText(text: String?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val tallyFont =
+        remember(context, configuration) {
+            if (TallyShell.isEnabled) {
+                FontFamily(
+                    TallyBouncerType.typeface(context, TallyR.style.TextAppearance_Tally_Body)
+                )
+            } else {
+                null
+            }
+        }
     Text(
         text = text ?: "",
         color = MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.titleMediumEmphasized,
+        style = MaterialTheme.typography.titleMediumEmphasized.merge(fontFamily = tallyFont),
         overflow = TextOverflow.Ellipsis,
         maxLines = 2,
         textAlign = TextAlign.Center,

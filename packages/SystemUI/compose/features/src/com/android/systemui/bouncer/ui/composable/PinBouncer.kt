@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -69,9 +70,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -86,6 +89,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.textEntryKey
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +113,9 @@ import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.kairos.internal.util.fastForEach
 import com.android.systemui.res.R
+import com.android.systemui.tally.TallyShell
+import com.android.systemui.tally.lock.TallyBouncerType
+import de.diamaneos.tally.R as TallyR
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
@@ -322,6 +329,18 @@ fun DigitButton(
                     PinBouncerConstants.Animation.normalTextScaleX
                 }
         )
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val digitFontFamily =
+        remember(context, configuration) {
+            if (TallyShell.isEnabled) {
+                FontFamily(
+                    TallyBouncerType.typeface(context, TallyR.style.TextAppearance_Tally_Body)
+                )
+            } else {
+                null
+            }
+        }
     PinPadButton(
         interactionSource = interactionSource,
         onClicked = { onClicked(digit) },
@@ -340,7 +359,11 @@ fun DigitButton(
     ) { contentColor ->
         BasicText(
             text = digit.toString(),
-            style = MaterialTheme.typography.labelSmallEmphasized.merge(fontSize = 32.sp),
+            style =
+                MaterialTheme.typography.labelSmallEmphasized.merge(
+                    fontSize = 32.sp,
+                    fontFamily = digitFontFamily,
+                ),
             color = { contentColor() },
             modifier = Modifier.graphicsLayer { scaleX = textScaleX },
         )
@@ -416,9 +439,13 @@ private fun PinPadButton(
 ) {
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    val isTally = TallyShell.isEnabled
+    val tallyKeyRadius =
+        if (isTally) dimensionResource(TallyR.dimen.tally_radius_s) else 0.dp
+    val keyShape = if (isTally) RoundedCornerShape(tallyKeyRadius) else CircleShape
     val indication =
         if (composeFocusRingsOnLockScreen()) {
-            ripple(focusRingShape = CircleShape, enablePressIndication = false)
+            ripple(focusRingShape = keyShape, enablePressIndication = false)
         } else {
             LocalIndication.current.takeUnless { isPressed }
         }
@@ -479,12 +506,15 @@ private fun PinPadButton(
                 .sizeIn(maxWidth = pinButtonMaxSize, maxHeight = pinButtonMaxSize)
                 .aspectRatio(1f)
                 .drawBehind {
+                    val radiusPx =
+                        if (isTally) tallyKeyRadius.toPx()
+                        else cornerRadiusFraction * size.height
                     drawRoundRect(
                         color = containerColor,
-                        cornerRadius = CornerRadius(cornerRadiusFraction * size.height),
+                        cornerRadius = CornerRadius(radiusPx),
                     )
                 }
-                .clip(CircleShape)
+                .clip(keyShape)
                 .hoverable(interactionSource = interactionSource, enabled = isEnabled)
                 .thenIf(elementId != null) { Modifier.sysuiResTag(elementId!!) }
                 .pinPadButtonInput(
@@ -896,7 +926,9 @@ object PinBouncerColors {
         @Composable
         @ReadOnlyComposable
         get() =
-            if (isSystemInDarkTheme()) {
+            if (TallyShell.isEnabled) {
+                colorResource(TallyR.color.tally_surface)
+            } else if (isSystemInDarkTheme()) {
                 LocalAndroidColorScheme.current.surfaceEffect3
             } else {
                 LocalAndroidColorScheme.current.surfaceEffect0

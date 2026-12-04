@@ -105,6 +105,7 @@ import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.Flags
 import com.android.systemui.Flags.groupedPrivacyChip
+import com.android.systemui.tally.TallyShell
 import com.android.systemui.agenticon.shared.StatusBarAgentIcon
 import com.android.systemui.agenticon.shared.model.AgentIconLocation
 import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
@@ -364,7 +365,7 @@ fun ContentScope.ExpandedShadeHeader(
                 Modifier.fillMaxWidth()
                     .defaultMinSize(minHeight = ShadeHeader.Dimensions.ExpandedHeight),
         ) {
-            if (Flags.shadeHeaderClockInLayout()) {
+            if (Flags.shadeHeaderClockInLayout() || TallyShell.isEnabled) {
                 Layout(
                     contents =
                         listOf(
