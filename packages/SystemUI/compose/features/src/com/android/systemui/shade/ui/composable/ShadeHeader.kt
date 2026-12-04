@@ -951,6 +951,7 @@ private fun CarrierTextWithSubscriptionId(
                             as ShadeCarrierGroupMobileIconViewModel),
                 )
                 .also {
+                    it.bindWifiCalling(viewModel.wifiCalling(subId))
                     it.setOnClickListener {
                         onClickWithSound(it, "carrier name", viewModel::onShadeCarrierGroupClicked)
                     }
@@ -1130,6 +1131,7 @@ private fun CarrierTextWithSubscriptionIdKairos(
                 )
                 .first
                 .also { view ->
+                    view.bindWifiCalling(viewModel.wifiCalling(subId))
                     view.setOnClickListener { clickedView ->
                         onClickWithSound(
                             clickedView,
