@@ -187,8 +187,11 @@ public final class Icon implements Parcelable {
         mString1 = other.mString1;
         mInt1 = other.mInt1;
         mInt2 = other.mInt2;
+        mMaxWidth = other.mMaxWidth;
+        mMaxHeight = other.mMaxHeight;
         mUseMonochrome = other.mUseMonochrome;
         mInsetScale = other.mInsetScale;
+        mAllocatorHint = other.mAllocatorHint;
         mTintList = other.mTintList;
         mBlendMode = other.mBlendMode;
     }

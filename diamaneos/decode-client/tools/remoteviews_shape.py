@@ -29,8 +29,8 @@ Exit status: 0 the same shape (or printed), 1 a different shape, 2 usage error.
 import re
 import sys
 
-HOLDERS = {'BitmapCache', 'ApplicationInfoCache', 'RemoteCollectionItems', 'HierarchyRootData',
-           'RemoteCollectionCache', 'RemoteResponse'}
+HOLDERS = {'ImageCache', 'LocalImage', 'ApplicationInfoCache', 'RemoteCollectionItems',
+           'HierarchyRootData', 'RemoteCollectionCache', 'RemoteResponse'}
 
 
 def strip(src):
