@@ -91,15 +91,12 @@ public class RebaseGuardDeviceTest {
     private final String mPackage = mContext.getPackageName();
 
     // RemoteViews classes the walker goes into besides the actions: what a parceled layout can hold.
-    private static final Set<String> HOLDERS = Set.of("BitmapCache", "ApplicationInfoCache",
+    private static final Set<String> HOLDERS = Set.of("ImageCache", "LocalImage", "ApplicationInfoCache",
             "RemoteCollectionItems", "HierarchyRootData", "RemoteCollectionCache", "RemoteResponse");
     // Fields that are null in a parceled copy (the only copy the walker sees), or never walked.
-    private static final Set<String> NULL_WHEN_PARCELED = Set.of("RunnableAction.mRunnable",
-            "TextViewDrawableAction.mId1", "TextViewDrawableAction.mId2", "TextViewDrawableAction.mId3",
-            "TextViewDrawableAction.mId4");
+    private static final Set<String> NULL_WHEN_PARCELED = Set.of("RunnableAction.mRunnable");
     // Actions the walker refuses by name: their fields are never walked.
-    private static final Set<String> REFUSED_ACTIONS = Set.of("SetDrawInstructionAction",
-            "SetRemoteViewsAdapterIntent");
+    private static final Set<String> REFUSED_ACTIONS = Set.of("SetDrawInstructionAction");
     // Declared field types a walk handles (leaves, images, values walked at run time, containers).
     private static final Class<?>[] KNOWN_TYPES = {
             CharSequence.class, Number.class, Boolean.class, Character.class, Enum.class, Class.class,
@@ -174,20 +171,23 @@ public class RebaseGuardDeviceTest {
     @Test
     public void reflectionHandles_resolve_andAPlainLayoutIsKept() throws Exception {
         for (String name : new String[] {"sReflectionAction", "sMethodName", "sType", "sValue",
-                "sBaseReflectionAction"}) {
+                "sBaseReflectionAction", "sImageCache", "sRebuildHashes", "sTextViewDrawableAction",
+                "sTextViewHasIcons"}) {
             final Field f = RemoteViewsImages.class.getDeclaredField(name);
             f.setAccessible(true);
             assertNotNull("RemoteViews handle not found: " + name, f.get(null));
         }
-        for (String name : new String[] {"sUriType", "sIconType", "sBundleType", "sIntType", "sIntentType"}) {
+        for (String name : new String[] {"sIconType", "sBundleType", "sIntType", "sIntentType"}) {
             final Field f = RemoteViewsImages.class.getDeclaredField(name);
             f.setAccessible(true);
             assertTrue("RemoteViews constant not found: " + name, f.getInt(null) >= 0);
         }
-        // The fields the walk reads by name on the image actions.
+        // The fields the walk reads on the image actions and LocalImage holder.
+        final Class<?> localImage = Class.forName(RV + "$LocalImage");
+        assertEquals("mIcon", Icon.class, localImage.getDeclaredField("mIcon").getType());
         final Class<?> drawables = Class.forName(RV + "$TextViewDrawableAction");
         for (String name : new String[] {"mI1", "mI2", "mI3", "mI4"}) {
-            assertEquals(name, Icon.class, drawables.getDeclaredField(name).getType());
+            assertEquals(name, localImage, drawables.getDeclaredField(name).getType());
         }
         final RemoteViews plain = new RemoteViews(mPackage, R.layout.vm_test_probe);
         plain.setImageViewResource(R.id.vm_probe, R.drawable.vm_test_red);
@@ -339,7 +339,8 @@ public class RebaseGuardDeviceTest {
         }
         assertEquals("Icon has fields Icon.setTo does not copy (or no longer has some it copies)",
                 new TreeSet<>(Set.of("mType", "mObj1", "mCachedAshmem", "mString1", "mInt1", "mInt2",
-                        "mUseMonochrome", "mInsetScale", "mTintList", "mBlendMode")), fields);
+                        "mMaxWidth", "mMaxHeight", "mUseMonochrome", "mInsetScale", "mAllocatorHint",
+                        "mTintList", "mBlendMode")), fields);
     }
 
     private static int sOracle = 100;
@@ -586,7 +587,7 @@ public class RebaseGuardDeviceTest {
             "EXTRA_SHORT_CRITICAL_TEXT", "EXTRA_SHOW_BIG_PICTURE_WHEN_COLLAPSED", "EXTRA_SHOW_CHRONOMETER",
             "EXTRA_SHOW_REMOTE_INPUT_SPINNER", "EXTRA_SHOW_WHEN", "EXTRA_SMALL_ICON", "EXTRA_STYLED_BY_PROGRESS",
             "EXTRA_SUBSTITUTE_APP_NAME", "EXTRA_SUB_TEXT", "EXTRA_SUMMARIZED_CONTENT", "EXTRA_SUMMARY_TEXT",
-            "EXTRA_TEMPLATE", "EXTRA_TEXT", "EXTRA_TEXT_LINES", "EXTRA_TITLE", "EXTRA_TITLE_BIG",
+            "EXTRA_TEMPLATE", "EXTRA_TEXT", "EXTRA_TEXT_LINES", "EXTRA_TEXT_LIVE_REGION", "EXTRA_TITLE", "EXTRA_TITLE_BIG",
             "EXTRA_VERIFICATION_ICON", "EXTRA_VERIFICATION_TEXT");
 
     // Intent extras whose name says they may carry an image or a link to one: the share sheet's previews, custom

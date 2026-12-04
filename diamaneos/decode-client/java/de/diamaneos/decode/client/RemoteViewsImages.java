@@ -40,6 +40,7 @@ import android.util.SparseIntArray;
 import android.widget.RemoteViews;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.time.Instant;
@@ -75,8 +76,6 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RemoteViewsImages {
     private static final String TAG = "VmDecode";
     private static final String REMOTE_VIEWS = "android.widget.RemoteViews";
-    private static final String SET_IMAGE_URI = "setImageURI";
-    private static final String SET_IMAGE_ICON = "setImageIcon";
     private static final int MAX_DEPTH = 64;
     private static final int MAX_OBJECTS = 20_000;
 
@@ -92,12 +91,11 @@ final class RemoteViewsImages {
         Icon convert(Uri uri);
     }
 
-    // RemoteViews.ReflectionAction and the fields of a setImageViewUri action.
+    // RemoteViews.ReflectionAction and the fields read by the walker.
     private static final Class<?> sReflectionAction;
     private static final Field sMethodName;
     private static final Field sType;
     private static final Field sValue;
-    private static final int sUriType;
     private static final int sIconType;
     private static final int sBundleType;
     private static final int sIntType;
@@ -105,18 +103,27 @@ final class RemoteViewsImages {
     // through any of them by method name.
     private static final Class<?> sBaseReflectionAction;
     private static final int sIntentType;
+    // ImageCache holds LocalImage entries keyed by hashCode(); hashes must be rebuilt after in-place Icon edits.
+    private static final Class<?> sImageCache;
+    private static final Method sRebuildHashes;
+    // TextViewDrawableAction stores ImageCache indices (not drawable resource IDs) in mD1..mD4 when mHasIcons is true.
+    private static final Class<?> sTextViewDrawableAction;
+    private static final Field sTextViewHasIcons;
 
     static {
         Class<?> action = null;
         Field methodName = null;
         Field type = null;
         Field value = null;
-        int uriType = -1;
         int iconType = -1;
         int bundleType = -1;
         int intType = -1;
         Class<?> baseAction = null;
         int intentType = -1;
+        Class<?> imageCache = null;
+        Method rebuildHashes = null;
+        Class<?> textViewDrawableAction = null;
+        Field textViewHasIcons = null;
         try {
             action = Class.forName(REMOTE_VIEWS + "$ReflectionAction");
             final Class<?> base = action.getSuperclass();
@@ -126,11 +133,8 @@ final class RemoteViewsImages {
             methodName.setAccessible(true);
             type.setAccessible(true);
             value.setAccessible(true);
-            final Field uri = base.getDeclaredField("URI");
             final Field icon = base.getDeclaredField("ICON");
-            uri.setAccessible(true);
             icon.setAccessible(true);
-            uriType = uri.getInt(null);
             iconType = icon.getInt(null);
             final Field bundle = base.getDeclaredField("BUNDLE");
             final Field integer = base.getDeclaredField("INT");
@@ -142,6 +146,12 @@ final class RemoteViewsImages {
             intent.setAccessible(true);
             intentType = intent.getInt(null);
             baseAction = base;
+            imageCache = Class.forName(REMOTE_VIEWS + "$ImageCache");
+            rebuildHashes = imageCache.getDeclaredMethod("rebuildHashes");
+            rebuildHashes.setAccessible(true);
+            textViewDrawableAction = Class.forName(REMOTE_VIEWS + "$TextViewDrawableAction");
+            textViewHasIcons = textViewDrawableAction.getDeclaredField("mHasIcons");
+            textViewHasIcons.setAccessible(true);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.e(TAG, "RemoteViews actions cannot be read: custom layouts with images are dropped", e);
             action = null;
@@ -150,12 +160,15 @@ final class RemoteViewsImages {
         sMethodName = methodName;
         sType = type;
         sValue = value;
-        sUriType = uriType;
         sIconType = iconType;
         sBundleType = bundleType;
         sIntType = intType;
         sBaseReflectionAction = baseAction;
         sIntentType = intentType;
+        sImageCache = imageCache;
+        sRebuildHashes = rebuildHashes;
+        sTextViewDrawableAction = textViewDrawableAction;
+        sTextViewHasIcons = textViewHasIcons;
     }
 
     private static final Map<Class<?>, Field[]> sFields = new ConcurrentHashMap<>();
@@ -223,6 +236,7 @@ final class RemoteViewsImages {
     private List<Integer> mCollect; // when collecting resource IDs
     private List<Integer> mLayouts; // when collecting resource IDs
     private final IdentityHashMap<Object, Boolean> mSeen = new IdentityHashMap<>();
+    private final List<Object> mImageCaches = new ArrayList<>();
     private boolean mNeedsWork;
     private String mUnsafe;
 
@@ -318,6 +332,11 @@ final class RemoteViewsImages {
         }
         try {
             visit(views, 0);
+            if (mConvert && mUnsafe == null) {
+                for (Object cache : mImageCaches) {
+                    sRebuildHashes.invoke(cache);
+                }
+            }
         } catch (ReflectiveOperationException | RuntimeException e) {
             mUnsafe = "RemoteViews actions cannot be read: " + e;
         }
@@ -420,13 +439,12 @@ final class RemoteViewsImages {
             mUnsafe = "a collection served by the app's service";
             return;
         }
-        if (sReflectionAction.isInstance(o) && sType.getInt(o) == sUriType) {
-            visitUriAction(o);
-            return;
-        }
         if (sReflectionAction.isInstance(o) && sType.getInt(o) == sBundleType) {
             visitBundleAction(o);
             return;
+        }
+        if (mConvert && sImageCache.isInstance(o)) {
+            mImageCaches.add(o);
         }
         if (mCollect != null) {
             collectResources(o);
@@ -452,27 +470,6 @@ final class RemoteViewsImages {
             }
             icon.setTo(safe);
         }
-    }
-
-    private void visitUriAction(Object action) throws ReflectiveOperationException {
-        mNeedsWork = true;
-        if (!SET_IMAGE_URI.equals(sMethodName.get(action))) {
-            mUnsafe = "a link given to " + sMethodName.get(action);
-            return;
-        }
-        if (!mConvert) {
-            return;
-        }
-        final Uri uri = (Uri) sValue.get(action);
-        final Icon icon = uri == null ? null : mImages.convert(uri);
-        if (uri != null && (icon == null || mImages.needsWork(icon))) {
-            mUnsafe = "an image link that could not be replaced";
-            return;
-        }
-        // setImageURI(uri) becomes setImageIcon(bitmap) on the same view, at the same place among the actions.
-        sValue.set(action, icon);
-        sType.setInt(action, sIconType);
-        sMethodName.set(action, SET_IMAGE_ICON);
     }
 
     // A Bundle given to a view: only to a messaging or call layout, only with the keys it reads, replaced by a new
@@ -635,7 +632,10 @@ final class RemoteViewsImages {
             }
             return;
         }
-        if (o.getClass().getName().endsWith("$TextViewDrawableAction")) {
+        if (sTextViewDrawableAction.isInstance(o)) {
+            if (sTextViewHasIcons.getBoolean(o)) {
+                return;
+            }
             for (String f : new String[] {"mD1", "mD2", "mD3", "mD4"}) {
                 final Field field = o.getClass().getDeclaredField(f);
                 field.setAccessible(true);
