@@ -2722,6 +2722,11 @@ class StorageManagerService extends IStorageManager.Stub
         enforceAdminUserOrSystemUser();
 
         final WatchedVolumeInfo vol = findVolumeByIdOrThrow(volId);
+        // DiamaneOS: an adopted volume's app data mirrors go first, as for an unmount. vold's own unmount before the
+        // format leaves them, and mke2fs refuses a device that is still mounted there.
+        if (vol.getType() == VolumeInfo.TYPE_PRIVATE) {
+            unmount(vol.getClonedImmutableVolumeInfo());
+        }
         try {
             // DiamaneOS: an in-place format keeps the partition key and every saved record.
             mVold.format(vol.getId(), "auto");
