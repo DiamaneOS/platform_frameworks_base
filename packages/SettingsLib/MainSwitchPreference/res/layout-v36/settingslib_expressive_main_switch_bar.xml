@@ -22,7 +22,7 @@
     android:minHeight="?android:attr/listPreferredItemHeight"
     android:paddingVertical="@dimen/settingslib_expressive_space_small1"
     android:orientation="vertical"
-    android:background="@color/settingslib_materialColorSurfaceContainer">
+    android:background="@color/settingslib_tally_background">
 
     <!-- The Tally main switch row: a row in a card of its own, with the Tally switch at its end,
          as the prototype's switch rows in their Settings section: at least 64 dp tall, with 8 dp
