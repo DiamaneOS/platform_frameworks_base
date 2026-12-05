@@ -356,7 +356,8 @@ public class SystemUiSurfaceIconsDeviceTest {
         try {
             shell("setprop log.tag.VmDecodeMade DEBUG");
             shell("logcat -b all -c");
-            shell("pm enable " + TUNER_COMPONENT);
+            // The shell may change a component only of a test package: root enables the Tuner.
+            shell("su 0 pm enable " + TUNER_COMPONENT);
             shell("am start -W -n " + TUNER_COMPONENT);
             SystemClock.sleep(1_000);
             // Dismiss the one-time System UI Tuner warning dialog if it appears.
@@ -399,7 +400,7 @@ public class SystemUiSurfaceIconsDeviceTest {
             shell("input keyevent KEYCODE_HOME");
             SystemClock.sleep(400);
             if (wasDisabled) {
-                shell("pm disable " + TUNER_COMPONENT);
+                shell("su 0 pm disable " + TUNER_COMPONENT);
             }
             shell("am force-stop " + SYSUI + ":tuner");
         }
