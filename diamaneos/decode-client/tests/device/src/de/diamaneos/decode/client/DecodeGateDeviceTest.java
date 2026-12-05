@@ -557,7 +557,11 @@ public class DecodeGateDeviceTest {
     @Test
     public void exemptSystemFilesDecodeAsBefore() throws Exception {
         assumeTrue("enforcing".equals(SystemProperties.get("ro.boot.veritymode")));
-        final File image = findSystemImage(new File("/product/media"), 3);
+        // A build may ship no image in /product/media (this one has only sounds and boot animations there).
+        File image = null;
+        for (String root : new String[] {"/product/media", "/system/media", "/system/etc"}) {
+            image = image != null ? image : findSystemImage(new File(root), 3);
+        }
         assumeTrue("no image file on the system partitions", image != null);
         final int[] before = DecodeGate.countsForTest();
         try (FileInputStream in = new FileInputStream(image)) {
