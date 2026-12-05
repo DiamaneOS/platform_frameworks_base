@@ -29,9 +29,9 @@ import org.junit.runner.RunWith;
 
 /**
  * Camera raw files and large streams as stock reads them, gate off and on. A DNG the DNG SDK develops keeps its stored
- * orientation (Skia's SkRawCodec does not turn it, and the camera app turns such thumbnails itself). A size read of a
- * stream reads only the header, so a caller can rewind to a mark: Glide marks 5 MiB, reads the size, rewinds and
- * decodes, and a DNG from the camera is 25 MB.
+ * orientation (Skia's SkRawCodec does not turn it, and the camera app turns such thumbnails itself), and at a sample
+ * size it is developed smaller by SkRawCodec's whole factor. A size read of a stream reads only the header, so a caller
+ * can rewind to a mark: Glide marks 5 MiB, reads the size, rewinds and decodes, and a DNG from the camera is 25 MB.
  */
 @RunWith(AndroidJUnit4.class)
 public class GateCameraRawDeviceTest {
@@ -189,6 +189,26 @@ public class GateCameraRawDeviceTest {
             gate(true);
             final String gated = imageDecoderShape(bytes) + "; " + thumbnailShape(bytes, orientation);
             assertEquals("orientation " + orientation, stock, gated);
+        }
+    }
+
+    // BitmapFactory's decode of a DNG at a sample size: SkRawCodec develops it smaller by a whole factor.
+    private static String sampledShape(byte[] bytes, int sample) {
+        final BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        final Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        assertNotNull("sample " + sample, bitmap);
+        return "sample " + sample + ": " + bitmap.getWidth() + "x" + bitmap.getHeight() + ", bright quarter "
+                + brightQuarter(bitmap);
+    }
+
+    @Test public void aSampledDngIsDevelopedAsStockDevelopsIt() throws Exception {
+        final byte[] bytes = dng(320, 240, 1);
+        for (int sample : new int[] {1, 2, 3, 4}) {
+            gate(false);
+            final String stock = sampledShape(bytes, sample);
+            gate(true);
+            assertEquals(stock, sampledShape(bytes, sample));
         }
     }
 
