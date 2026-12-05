@@ -826,9 +826,12 @@ public class RemoteViewsImagesDeviceTest {
         } else {
             assertNotNull(shown.getResources().getImageFileGate());
         }
-        // The day variant is a vector: shown through the gate at once.
+        // A vector is shown through the gate at once. As with stock Icon loads, the app's resources follow the
+        // phone's own configuration, not the caller's, so a variant icon would pick the PNG on a phone in dark mode:
+        // this takes an icon that is a vector in every configuration.
         final Context day = withConfig(Configuration.UI_MODE_NIGHT_NO, Configuration.ORIENTATION_PORTRAIT);
-        final Icon dayIcon = onMain(() -> AppIcons.forView(day, variant, mContext.getUserId(), mPackage, null));
+        final Icon vector = Icon.createWithResource(mPackage, R.drawable.vm_test_vector);
+        final Icon dayIcon = onMain(() -> AppIcons.forView(day, vector, mContext.getUserId(), mPackage, null));
         assertEquals(mPackage, dayIcon.getResPackage());
         assertNotNull(dayIcon.getResources().getImageFileGate());
         // A URI or data icon is never loaded on the main thread.
