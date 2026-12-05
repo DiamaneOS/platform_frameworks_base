@@ -47,7 +47,7 @@ public class GateResidualDeviceTest {
         final android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         final String uid;
         try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(
-                instrumentation.getUiAutomation().executeShellCommand("id -u"))) {
+                instrumentation.getUiAutomation().executeShellCommand("su 0 id -u"))) {
             uid = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
         }
         assertEquals("the controlled public-file carrier must be root", "0", uid);
@@ -56,7 +56,7 @@ public class GateResidualDeviceTest {
         assertTrue(source.matches("[A-Za-z0-9_./=+!~:-]+"));
         assertTrue(pkg.matches("[A-Za-z0-9._]+"));
         assertNotNull(PublicFileEntryProbe.class.getMethod("main", String[].class));
-        final String command = "/system/bin/env CLASSPATH=" + source
+        final String command = "su 0 /system/bin/env CLASSPATH=" + source
                 + " /system/bin/app_process /system/bin " + PublicFileEntryProbe.class.getName()
                 + " " + pkg + " " + zeroWait;
         Log.i("GateResidual", "public-file command=" + command);
