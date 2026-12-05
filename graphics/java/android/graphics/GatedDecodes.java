@@ -62,11 +62,49 @@ final class GatedDecodes {
     }
 
     static Bitmap bitmapFactory(InputStream in, @Nullable Rect outPadding, @Nullable BitmapFactory.Options opts) {
-        try (DecodeGate.Op op = DecodeGate.begin(); DecodeGate.Bytes bytes = GateInput.of(op, in)) {
-            return retained(bitmapFactory(op, bytes, outPadding, opts), opts);
+        try (DecodeGate.Op op = DecodeGate.begin()) {
+            if (opts != null && opts.inJustDecodeBounds && !op.critical) return factoryBounds(op, in, outPadding, opts);
+            try (DecodeGate.Bytes bytes = GateInput.of(op, in)) {
+                return retained(bitmapFactory(op, bytes, outPadding, opts), opts);
+            }
         } catch (DecodeGate.Failure | OutOfMemoryError e) {
             if (e instanceof OutOfMemoryError) DecodeGate.notNow("no memory for the image");
             return failedBitmap(opts);
+        }
+    }
+
+    /**
+     * The size of a stream's image read as stock's codec reads it: from the header at its start, probed as the stream
+     * is read on (as ImageDecoder's header), never from the whole stream. A caller may mark the stream, ask for the
+     * size and rewind to the mark (Glide marks 5 MiB), so a size read never runs past what the header needs.
+     */
+    private static Bitmap factoryBounds(DecodeGate.Op op, InputStream in, @Nullable Rect outPadding,
+            BitmapFactory.Options opts) throws DecodeGate.Failure {
+        DecodeGate.mayAsk();
+        try (GateInput.HeaderStream stream = new GateInput.HeaderStream(in)) {
+            DecodeGate.Failure last = null;
+            while (stream.next()) {
+                if (!stream.canProbe()) continue;
+                try (DecodeGate.Bytes prefix = stream.prefix()) {
+                    final DecodeGate.Info info;
+                    try {
+                        op.headerPrefix = true;
+                        info = DecodeGate.probe(op, prefix, false);
+                    } catch (DecodeGate.Failure e) {
+                        // A prefix may end before the codec's header does. A transport or resource failure stops here.
+                        if (stream.completeHeader()
+                                || !e.refused && e.sourceError != ImageDecoder.DecodeException.SOURCE_INCOMPLETE) {
+                            throw e;
+                        }
+                        last = e;
+                        continue;
+                    } finally {
+                        op.headerPrefix = false;
+                    }
+                    return bitmapFactory(op, prefix, info, outPadding, opts);
+                }
+            }
+            throw last != null ? last : DecodeGate.failed(true, "no image header");
         }
     }
 
@@ -155,7 +193,11 @@ final class GatedDecodes {
 
     private static Bitmap bitmapFactory(DecodeGate.Op op, DecodeGate.Bytes bytes, Rect outPadding,
             BitmapFactory.Options opts) throws DecodeGate.Failure {
-        final DecodeGate.Info info = DecodeGate.probe(op, bytes, false);
+        return bitmapFactory(op, bytes, DecodeGate.probe(op, bytes, false), outPadding, opts);
+    }
+
+    private static Bitmap bitmapFactory(DecodeGate.Op op, DecodeGate.Bytes bytes, DecodeGate.Info info,
+            Rect outPadding, BitmapFactory.Options opts) throws DecodeGate.Failure {
         final ColorSpace requestedColor = opts != null
                 && !(opts.inPreferredConfig == Bitmap.Config.ALPHA_8 && bytes.singleChannel())
                 ? opts.inPreferredColorSpace : null;
