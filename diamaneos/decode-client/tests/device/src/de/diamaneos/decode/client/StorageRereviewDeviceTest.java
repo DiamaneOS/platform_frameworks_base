@@ -359,9 +359,10 @@ public class StorageRereviewDeviceTest {
         intent.putExtra(":settings:show_fragment", "com.android.settings.deviceinfo.PrivateVolumeForget");
         intent.putExtra(":settings:show_fragment_args", arguments);
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        // The page is not exported: the test package holds START_ANY_ACTIVITY itself (platform certificate), which
+        // the shell does not.
         android.app.UiAutomation automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        automation.adoptShellPermissionIdentity("android.permission.START_ANY_ACTIVITY",
-                "android.permission.START_ACTIVITIES_FROM_BACKGROUND");
+        automation.adoptShellPermissionIdentity("android.permission.START_ACTIVITIES_FROM_BACKGROUND");
         try {
             context.startActivity(intent);
         } finally {
