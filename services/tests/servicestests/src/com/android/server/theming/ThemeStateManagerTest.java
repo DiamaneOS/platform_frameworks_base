@@ -27,8 +27,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,6 +64,8 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.CancellationException;
 
 
 @RunWith(AndroidJUnit4.class)
@@ -504,6 +509,38 @@ public class ThemeStateManagerTest {
         waitForThemeUpdate();
 
         assertThat(pair.getPendingState()).isNull();
+        assertThat(pair.getCurrentState().seeds()).isEqualTo(newSeedColors);
+        assertThat(pair.shouldUpdate()).isFalse();
+    }
+
+    @Test
+    public void test_cancelledApplication_registersOnNextUpdate() {
+        ThemeStatePair pair = startProvisionedUser();
+        // The resources already look like the new scheme, as with a static default palette.
+        when(mThemeOverlayHelper.isColorSchemeApplied(any(), anyInt(), any(), any())).thenReturn(
+                true);
+        when(mThemeOverlayHelper.isOverlayRegistered(anyInt())).thenReturn(true);
+        doThrow(new CancellationException()).doNothing().when(mThemeOverlayHelper)
+                .applyCurrentStateOverlays(any(), anyBoolean(), anyBoolean());
+
+        ThemeSeeds newSeedColors = ThemeSeeds.of(Color.valueOf(0xFF0000FF));
+        mThemeStateManager.onSeedColorChange(DEFAULT_USER_ID, newSeedColors, true);
+        waitForThemeUpdate();
+
+        // The cancelled application left the overlay unwritten, so another update is due.
+        assertThat(pair.shouldUpdate()).isTrue();
+
+        mThemeStateManager.reevaluateSystemTheme();
+        waitForThemeUpdate();
+
+        ArgumentCaptor<ThemeStatePair.OverlaySnapshot> snapshots =
+                ArgumentCaptor.forClass(ThemeStatePair.OverlaySnapshot.class);
+        ArgumentCaptor<Boolean> register = ArgumentCaptor.forClass(Boolean.class);
+        verify(mThemeOverlayHelper, times(2)).applyCurrentStateOverlays(snapshots.capture(),
+                anyBoolean(), register.capture());
+        List<Boolean> registers = register.getAllValues();
+        assertThat(registers.get(1)).isTrue();
+        assertThat(snapshots.getAllValues().get(1).contentChanged()).isTrue();
         assertThat(pair.getCurrentState().seeds()).isEqualTo(newSeedColors);
         assertThat(pair.shouldUpdate()).isFalse();
     }
