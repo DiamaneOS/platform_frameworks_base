@@ -469,6 +469,10 @@ public class ThemeStateManager {
                         "Overlay application for user " + statePair.userId + " completed in " + (
                                 System.currentTimeMillis() - beginT) + "ms");
             } catch (java.util.concurrent.CancellationException e) {
+                // The snapshot already marked this state as applied, but its overlay was never
+                // committed. Force the next update to register it, or that update finds no change
+                // and keeps the old overlay.
+                statePair.forceUpdate();
                 Slog.d(TAG, "Overlay application cancelled for user " + statePair.userId);
             } finally {
                 statePair.clearTimer();
