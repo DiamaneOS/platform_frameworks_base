@@ -214,6 +214,14 @@ public interface Computer extends PackageDataSnapshot {
     String[] getPackagesForUid(int uid);
 
     /**
+     * Returns the unfiltered {@link SettingBase} ({@link PackageStateInternal} or
+     * {@link SharedUserSetting}) for {@code uid}, resolving isolated and SDK sandbox UIDs to
+     * their owning app without consulting {@code Binder.getCallingUid()}.
+     */
+    @Nullable
+    SettingBase getSettingBaseForUid(int uid);
+
+    /**
      * Returns a list of isolated UIDs that are owned by the given owner UID.
      */
     @NonNull

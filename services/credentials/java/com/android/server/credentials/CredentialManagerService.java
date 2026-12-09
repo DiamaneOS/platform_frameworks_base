@@ -52,6 +52,7 @@ import android.credentials.PrepareGetCredentialResponseInternal;
 import android.credentials.RegisterCredentialDescriptionRequest;
 import android.credentials.UnregisterCredentialDescriptionRequest;
 import android.credentials.flags.Flags;
+import android.content.pm.PackageManagerInternal;
 import android.os.Binder;
 import android.os.CancellationSignal;
 import android.os.IBinder;
@@ -71,8 +72,10 @@ import android.util.SparseArray;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.server.LocalServices;
 import com.android.server.credentials.metrics.ApiName;
 import com.android.server.credentials.metrics.ApiStatus;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.infra.AbstractMasterSystemService;
 import com.android.server.infra.SecureSettingsServiceNameResolver;
 
@@ -404,11 +407,21 @@ public final class CredentialManagerService
             Set<Pair<CredentialOption, CredentialDescriptionRegistry.FilterResult>>
                     activeCredentialContainers) {
         List<ProviderSession> providerSessions = new ArrayList<>();
+        final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+        final int callingUid = session.getCallingUid();
+        final int callingUserId = UserHandle.getCallingUserId();
         for (Pair<CredentialOption, CredentialDescriptionRegistry.FilterResult> result :
                 activeCredentialContainers) {
+            if (pmi != null) {
+                final int providerUid = pmi.getPackageUid(
+                        result.second.mPackageName, 0, callingUserId);
+                if (AppCommunicationScope.shouldFilterUids(pmi, callingUid, providerUid)) {
+                    continue;
+                }
+            }
             ProviderSession providerSession = ProviderRegistryGetSession.createNewSession(
                     mContext,
-                    UserHandle.getCallingUserId(),
+                    callingUserId,
                     session,
                     session.mClientAppInfo,
                     result.second.mPackageName,
@@ -426,11 +439,21 @@ public final class CredentialManagerService
             Set<Pair<CredentialOption, CredentialDescriptionRegistry.FilterResult>>
                     activeCredentialContainers) {
         List<ProviderSession> providerSessions = new ArrayList<>();
+        final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+        final int callingUid = session.getCallingUid();
+        final int callingUserId = UserHandle.getCallingUserId();
         for (Pair<CredentialOption, CredentialDescriptionRegistry.FilterResult> result :
                 activeCredentialContainers) {
+            if (pmi != null) {
+                final int providerUid = pmi.getPackageUid(
+                        result.second.mPackageName, 0, callingUserId);
+                if (AppCommunicationScope.shouldFilterUids(pmi, callingUid, providerUid)) {
+                    continue;
+                }
+            }
             ProviderSession providerSession = ProviderRegistryGetSession.createNewSession(
                     mContext,
-                    UserHandle.getCallingUserId(),
+                    callingUserId,
                     session,
                     session.mClientAppInfo,
                     result.second.mPackageName,
@@ -487,10 +510,24 @@ public final class CredentialManagerService
     private List<ProviderSession> initiateProviderSessions(
             RequestSession session, List<String> requestOptions) {
         List<ProviderSession> providerSessions = new ArrayList<>();
+        final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+        final int callingUid = session.getCallingUid();
         // Invoke all services of a user to initiate a provider session
         runForUser(
                 (service) -> {
                     synchronized (mLock) {
+                        final CredentialProviderInfo providerInfo =
+                                service.getCredentialProviderInfo();
+                        if (providerInfo != null
+                                && providerInfo.getServiceInfo() != null
+                                && providerInfo.getServiceInfo().applicationInfo != null) {
+                            final int providerUid =
+                                    providerInfo.getServiceInfo().applicationInfo.uid;
+                            if (AppCommunicationScope.shouldFilterUids(
+                                    pmi, callingUid, providerUid)) {
+                                return;
+                            }
+                        }
                         ProviderSession providerSession =
                                 service.initiateProviderSessionForRequestLocked(
                                         session, requestOptions);

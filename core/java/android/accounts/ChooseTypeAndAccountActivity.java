@@ -21,8 +21,11 @@ import android.annotation.Hide;
 import android.app.Activity;
 import android.app.admin.DevicePolicyManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.ext.AppCommunicationScopeRule;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.text.TextUtils;
@@ -469,8 +472,9 @@ public class ChooseTypeAndAccountActivity extends Activity
         }
         final Intent intent = new Intent(this, ChooseAccountTypeActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_WHEN_TASK_RESET);
+        // Pass the scope-filtered set of relevant account types rather than the raw caller extra.
         intent.putExtra(EXTRA_ALLOWABLE_ACCOUNT_TYPES_STRING_ARRAY,
-                getIntent().getStringArrayExtra(EXTRA_ALLOWABLE_ACCOUNT_TYPES_STRING_ARRAY));
+                mSetOfRelevantAccountTypes.toArray(new String[0]));
         intent.putExtra(EXTRA_ADD_ACCOUNT_OPTIONS_BUNDLE,
                 getIntent().getBundleExtra(EXTRA_ADD_ACCOUNT_OPTIONS_BUNDLE));
         intent.putExtra(EXTRA_ADD_ACCOUNT_REQUIRED_FEATURES_STRING_ARRAY,
@@ -556,6 +560,9 @@ public class ChooseTypeAndAccountActivity extends Activity
         AuthenticatorDescription[] descs = AccountManager.get(this).getAuthenticatorTypes();
         Set<String> supportedAccountTypes = new HashSet<String>(descs.length);
         for (AuthenticatorDescription desc : descs) {
+            if (isAuthenticatorBlockedByScope(desc.packageName)) {
+                continue;
+            }
             supportedAccountTypes.add(desc.type);
         }
         if (allowedAccountTypes != null) {
@@ -565,6 +572,11 @@ public class ChooseTypeAndAccountActivity extends Activity
             setOfRelevantAccountTypes = supportedAccountTypes;
       }
       return setOfRelevantAccountTypes;
+    }
+
+    private boolean isAuthenticatorBlockedByScope(String authPackageName) {
+        return AppCommunicationScopeRule.isPackagePairBlocked(
+                getPackageManager(), mCallingUid, mCallingPackage, getUserId(), authPackageName);
     }
 
     /**

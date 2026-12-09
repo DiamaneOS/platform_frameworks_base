@@ -479,8 +479,8 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                 Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
             }
 
-            if (PackageManagerHooks.shouldFilterApplication(callingPkgSetting, callingSharedPkgSettings,
-                    UserHandle.getUserId(callingUid),
+            if (PackageManagerHooks.shouldFilterApplication(snapshot, callingPkgSetting,
+                    callingSharedPkgSettings, UserHandle.getUserId(callingUid),
                     targetPkgSetting, targetUserId)) {
                 return true;
             }

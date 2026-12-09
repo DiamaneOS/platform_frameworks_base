@@ -57,6 +57,7 @@ import android.os.ShellCallback;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.content.pm.PackageManagerInternal;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.service.autofill.Dataset;
@@ -98,6 +99,7 @@ import com.android.server.IoThread;
 import com.android.server.LocalServices;
 import com.android.server.autofill.ui.AutoFillUI;
 import com.android.server.autofill.ui.AutofillUiPresenter;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.infra.AbstractMasterSystemService;
 import com.android.server.infra.FrameworkResourcesServiceNameResolver;
 import com.android.server.infra.SecureSettingsServiceNameResolver;
@@ -2115,6 +2117,8 @@ public final class AutofillManagerService
         public void getAutofillServiceComponentName(@NonNull IResultReceiver receiver)
                 throws RemoteException {
             ComponentName componentName = null;
+            int serviceUid = -1;
+            final int callingUid = Binder.getCallingUid();
             final int userId = UserHandle.getCallingUserId();
 
             try {
@@ -2123,9 +2127,16 @@ public final class AutofillManagerService
                             getServiceForUserWithLocalBinderIdentityLocked(userId);
                     if (service != null) {
                         componentName = service.getServiceComponentName();
+                        serviceUid = service.getAutofillServiceUidLocked();
                     } else if (sVerbose) {
                         Slog.v(TAG, "getAutofillServiceComponentName(): no service for " + userId);
                     }
+                }
+                if (componentName != null && serviceUid >= 0
+                        && AppCommunicationScope.shouldFilterUids(
+                                LocalServices.getService(PackageManagerInternal.class),
+                                callingUid, serviceUid)) {
+                    componentName = null;
                 }
             } catch (Exception ex) {
                 Log.wtf(TAG, "getAutofillServiceComponentName(): failed " + ex.toString());

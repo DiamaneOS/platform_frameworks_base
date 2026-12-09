@@ -52,6 +52,7 @@ import android.util.Slog;
 import com.android.internal.app.ResolverActivity;
 import com.android.internal.util.ArrayUtils;
 import com.android.server.compat.PlatformCompat;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
 import com.android.server.pm.resolution.ComponentResolverApi;
@@ -134,7 +135,9 @@ final class ResolveIntentHelper {
 
             final boolean queryMayBeFiltered =
                     UserHandle.getAppId(filterCallingUid) >= Process.FIRST_APPLICATION_UID
-                            && !resolveForStart;
+                            && (!resolveForStart
+                                    || AppCommunicationScope.mayFilterForStart(
+                                            computer, filterCallingUid, userId));
 
             final ResolveInfo bestChoice = chooseBestActivity(computer, intent, resolvedType, flags,
                     privateResolveFlags, query, userId, queryMayBeFiltered);

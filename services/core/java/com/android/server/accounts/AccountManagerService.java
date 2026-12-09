@@ -121,6 +121,7 @@ import com.android.internal.util.IndentingPrintWriter;
 import com.android.internal.util.Preconditions;
 import com.android.modules.expresslog.Histogram;
 import com.android.server.LocalServices;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.ServiceThread;
 import com.android.server.SystemService;
 
@@ -729,6 +730,15 @@ public class AccountManagerService
         // Authenticator can not restrict visibility to itself.
         if (signatureCheckResult == SIGNATURE_CHECK_UID_MATCH) {
             return AccountManager.VISIBILITY_VISIBLE; // Authenticator can always see the account
+        }
+
+        // Scope-only App Communication Scope check against the authenticator UID.
+        final RegisteredServicesCache.ServiceInfo<AuthenticatorDescription> authInfo =
+                mAuthenticatorCache.getServiceInfo(
+                        AuthenticatorDescription.newKey(account.type), accounts.userId);
+        if (authInfo != null && AppCommunicationScope.shouldFilterUids(
+                LocalServices.getService(PackageManagerInternal.class), uid, authInfo.uid)) {
+            return AccountManager.VISIBILITY_NOT_VISIBLE;
         }
 
         // Return stored value if it was set.
@@ -1884,7 +1894,7 @@ public class AccountManagerService
         try {
             new Session(fromAccounts, response, account.type, false,
                     false /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */, callingUid) {
                 @Override
                 protected String toDebugString(long now) {
                     return super.toDebugString(now) + ", getAccountCredentialsForClone"
@@ -1969,7 +1979,7 @@ public class AccountManagerService
         try {
             new Session(targetUser, response, account.type, false,
                     false /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */, Process.SYSTEM_UID) {
                 @Override
                 protected String toDebugString(long now) {
                     return super.toDebugString(now) + ", getAccountCredentialsForClone"
@@ -2222,7 +2232,7 @@ public class AccountManagerService
         final long identityToken = clearCallingIdentity();
         try {
             UserAccounts accounts = getUserAccounts(userId);
-            new TestFeaturesSession(accounts, response, account, features).bind();
+            new TestFeaturesSession(accounts, response, account, features, callingUid).bind();
         } finally {
             restoreCallingIdentity(identityToken);
         }
@@ -2233,10 +2243,10 @@ public class AccountManagerService
         private final Account mAccount;
 
         public TestFeaturesSession(UserAccounts accounts, IAccountManagerResponse response,
-                Account account, String[] features) {
+                Account account, String[] features, int callingUid) {
             super(accounts, response, account.type, false /* expectActivityLaunch */,
                     true /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */);
+                    false /* authDetailsRequired */, callingUid);
             mFeatures = features;
             mAccount = account;
         }
@@ -2598,7 +2608,7 @@ public class AccountManagerService
                 Account account, boolean expectActivityLaunch, int callingUid) {
             super(accounts, response, account.type, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */);
+                    false /* authDetailsRequired */, callingUid);
             mAccount = account;
             mCallingUid = callingUid;
         }
@@ -3123,7 +3133,7 @@ public class AccountManagerService
             UserAccounts accounts = getUserAccounts(userId);
             new Session(accounts, response, accountType, false /* expectActivityLaunch */,
                     false /* stripAuthTokenFromResult */,  null /* accountName */,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */, callingUid) {
                 @Override
                 protected String toDebugString(long now) {
                     return super.toDebugString(now) + ", getAuthTokenLabel"
@@ -3240,9 +3250,16 @@ public class AccountManagerService
             // Distill the caller's package signatures into a single digest.
             final byte[] callerPkgSigDigest = calculatePackageSignatureDigest(callerPkg, userId);
 
+            // Scope-only check: if blocked, skip both token fast paths and fall through to the
+            // Session, whose bindToAuthenticator() fails identically to an unknown account type.
+            final boolean scopeBlocked = authenticatorInfo != null
+                    && AppCommunicationScope.shouldFilterUids(
+                            LocalServices.getService(PackageManagerInternal.class),
+                            callerUid, authenticatorInfo.uid);
+
             // if the caller has permission, do the peek. otherwise go the more expensive
             // route of starting a Session
-            if (!customTokens && permissionGranted) {
+            if (!scopeBlocked && !customTokens && permissionGranted) {
                 String authToken = readAuthTokenInternal(accounts, account, authTokenType);
                 if (authToken != null) {
                     logGetAuthTokenMetrics(callerPkg, account.type);
@@ -3255,7 +3272,7 @@ public class AccountManagerService
                 }
             }
 
-            if (customTokens) {
+            if (!scopeBlocked && customTokens) {
                 /*
                  * Look up tokens in the new cache only if the loginOptions don't have parameters
                  * outside of those expected to be injected by the AccountManager, e.g.
@@ -3290,7 +3307,8 @@ public class AccountManagerService
                     expectActivityLaunch,
                     false /* stripAuthTokenFromResult */,
                     account.name,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */,
+                    callerUid) {
                 @Override
                 protected String toDebugString(long now) {
                     if (loginOptions != null) loginOptions.keySet();
@@ -3654,7 +3672,7 @@ public class AccountManagerService
                     uid);
             new Session(accounts, response, accountType, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, null /* accountName */,
-                    false /* authDetailsRequired */, true /* updateLastAuthenticationTime */) {
+                    false /* authDetailsRequired */, true /* updateLastAuthenticationTime */, uid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.addAccount(
@@ -3762,7 +3780,8 @@ public class AccountManagerService
                     null /* accountName */,
                     false /* authDetailsRequired */,
                     true /* updateLastAuthenticationTime */,
-                    isPasswordForwardingAllowed) {
+                    isPasswordForwardingAllowed,
+                    uid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.startAddAccountSession(this, mAccountType, authTokenType,
@@ -3796,10 +3815,11 @@ public class AccountManagerService
                 String accountName,
                 boolean authDetailsRequired,
                 boolean updateLastAuthenticationTime,
-                boolean isPasswordForwardingAllowed) {
+                boolean isPasswordForwardingAllowed,
+                int callerUid) {
             super(accounts, response, accountType, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, accountName, authDetailsRequired,
-                    updateLastAuthenticationTime);
+                    updateLastAuthenticationTime, callerUid);
             mIsPasswordForwardingAllowed = isPasswordForwardingAllowed;
         }
 
@@ -4015,7 +4035,8 @@ public class AccountManagerService
                     true /* stripAuthTokenFromResult */,
                     null /* accountName */,
                     false /* authDetailsRequired */,
-                    true /* updateLastAuthenticationTime */) {
+                    true /* updateLastAuthenticationTime */,
+                    callingUid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.finishSession(this, mAccountType, decryptedBundle);
@@ -4098,7 +4119,8 @@ public class AccountManagerService
             UserAccounts accounts = getUserAccounts(userId);
             new Session(accounts, response, account.type, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, account.name,
-                    true /* authDetailsRequired */, true /* updateLastAuthenticatedTime */) {
+                    true /* authDetailsRequired */, true /* updateLastAuthenticatedTime */,
+                    callingUid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.confirmCredentials(this, account, options);
@@ -4129,13 +4151,15 @@ public class AccountManagerService
         }
         if (response == null) throw new IllegalArgumentException("response is null");
         if (account == null) throw new IllegalArgumentException("account is null");
+        final int callingUid = Binder.getCallingUid();
         int userId = UserHandle.getCallingUserId();
         final long identityToken = clearCallingIdentity();
         try {
             UserAccounts accounts = getUserAccounts(userId);
             new Session(accounts, response, account.type, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */, true /* updateLastCredentialTime */) {
+                    false /* authDetailsRequired */, true /* updateLastCredentialTime */,
+                    callingUid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.updateCredentials(this, account, authTokenType, loginOptions);
@@ -4195,7 +4219,8 @@ public class AccountManagerService
                     account.name,
                     false /* authDetailsRequired */,
                     true /* updateLastCredentialTime */,
-                    isPasswordForwardingAllowed) {
+                    isPasswordForwardingAllowed,
+                    uid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.startUpdateCredentialsSession(this, account, authTokenType,
@@ -4239,13 +4264,14 @@ public class AccountManagerService
             throw new IllegalArgumentException("status token is empty");
         }
 
+        final int callingUid = Binder.getCallingUid();
         int usrId = UserHandle.getCallingUserId();
         final long identityToken = clearCallingIdentity();
         try {
             UserAccounts accounts = getUserAccounts(usrId);
             new Session(accounts, response, account.type, false /* expectActivityLaunch */,
                     false /* stripAuthTokenFromResult */, account.name,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */, callingUid) {
                 @Override
                 protected String toDebugString(long now) {
                     return super.toDebugString(now) + ", isCredentialsUpdateSuggested"
@@ -4330,7 +4356,7 @@ public class AccountManagerService
             UserAccounts accounts = getUserAccounts(userId);
             new Session(accounts, response, accountType, expectActivityLaunch,
                     true /* stripAuthTokenFromResult */, null /* accountName */,
-                    false /* authDetailsRequired */) {
+                    false /* authDetailsRequired */, callingUid) {
                 @Override
                 public void run() throws RemoteException {
                     mAuthenticator.editProperties(this, mAccountType);
@@ -4535,7 +4561,7 @@ public class AccountManagerService
                 boolean includeManagedNotVisible) {
             super(accounts, response, type, false /* expectActivityLaunch */,
                     true /* stripAuthTokenFromResult */, null /* accountName */,
-                    false /* authDetailsRequired */);
+                    false /* authDetailsRequired */, callingUid);
             mCallingUid = callingUid;
             mFeatures = features;
             mPackageName = packageName;
@@ -5162,18 +5188,20 @@ public class AccountManagerService
         protected final UserAccounts mAccounts;
 
         private volatile int mAuthenticatorUid;
+        private final int mCallerUid;
         private long mBindingStartTime;
 
         public Session(UserAccounts accounts, IAccountManagerResponse response, String accountType,
                 boolean expectActivityLaunch, boolean stripAuthTokenFromResult, String accountName,
-                boolean authDetailsRequired) {
+                boolean authDetailsRequired, int callerUid) {
             this(accounts, response, accountType, expectActivityLaunch, stripAuthTokenFromResult,
-                    accountName, authDetailsRequired, false /* updateLastAuthenticatedTime */);
+                    accountName, authDetailsRequired, false /* updateLastAuthenticatedTime */,
+                    callerUid);
         }
 
         public Session(UserAccounts accounts, IAccountManagerResponse response, String accountType,
                 boolean expectActivityLaunch, boolean stripAuthTokenFromResult, String accountName,
-                boolean authDetailsRequired, boolean updateLastAuthenticatedTime) {
+                boolean authDetailsRequired, boolean updateLastAuthenticatedTime, int callerUid) {
             super();
             //if (response == null) throw new IllegalArgumentException("response is null");
             if (accountType == null) throw new IllegalArgumentException("accountType is null");
@@ -5185,6 +5213,7 @@ public class AccountManagerService
             mAccountName = accountName;
             mAuthDetailsRequired = authDetailsRequired;
             mUpdateLastAuthenticatedTime = updateLastAuthenticatedTime;
+            mCallerUid = callerUid;
 
             synchronized (mSessions) {
                 mSessions.put(toString(), this);
@@ -5614,6 +5643,11 @@ public class AccountManagerService
                     && !authenticatorInfo.componentInfo.directBootAware) {
                 Slog.w(TAG, "Blocking binding to authenticator " + authenticatorInfo.componentName
                         + " which isn't encryption aware");
+                return false;
+            }
+            if (AppCommunicationScope.shouldFilterUids(
+                    LocalServices.getService(PackageManagerInternal.class),
+                    mCallerUid, authenticatorInfo.uid)) {
                 return false;
             }
             mAuthenticatorUid = authenticatorInfo.uid;
