@@ -82,6 +82,10 @@ abstract class RequestSession<T, U, V> implements CredentialManagerUi.Credential
 
     protected final int mUniqueSessionInteger;
     private final int mCallingUid;
+
+    int getCallingUid() {
+        return mCallingUid;
+    }
     @NonNull
     protected final CallingAppInfo mClientAppInfo;
     @NonNull

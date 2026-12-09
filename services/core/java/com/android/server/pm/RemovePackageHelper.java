@@ -349,6 +349,9 @@ final class RemovePackageHelper {
                     sharedUserPkgs, userId);
         }
 
+        // Step 5.5: Strip removed package from other apps' App Communication Scope allowlists.
+        GosPackageStatePmHooks.onPackageRemovedForUser(mPm, packageName, userId);
+
         // Step 6: destroy keystore data except for an app that shares SYSTEM_UID.
         if (ps.getAppId() == SYSTEM_UID) {
             return;

@@ -35,6 +35,7 @@ import com.android.internal.annotations.VisibleForTesting;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.Collection;
 
 /**
  * This class tracks changes for config/global/secure/system tables
@@ -142,6 +143,27 @@ final class GenerationRegistry {
             return;
         }
         incrementGenerationInternal(key, DEFAULT_MAP_KEY_FOR_UNSET_SETTINGS);
+    }
+
+    /**
+     * Increments cached generations for every active {@code Settings.Secure} backing store across
+     * all users/devices for the given keys (plus the unset-settings slot). Used when an App
+     * Communication Scope changes so unkilled clients immediately see fresh filtered values while
+     * retaining full {@code NameValueCache} client caching during normal reads.
+     */
+    public void incrementSecureGenerationsForKeys(@NonNull Collection<String> keys) {
+        synchronized (mLock) {
+            for (int i = mKeyToBackingStoreMap.size() - 1; i >= 0; i--) {
+                final long key = mKeyToBackingStoreMap.keyAt(i);
+                if (!SettingsState.isSecureSettingsKey(key)) {
+                    continue;
+                }
+                for (String name : keys) {
+                    incrementGenerationInternal(key, name);
+                }
+                incrementGenerationInternal(key, DEFAULT_MAP_KEY_FOR_UNSET_SETTINGS);
+            }
+        }
     }
 
     /**

@@ -7,6 +7,8 @@ import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.content.pm.GosPackageState;
 import android.content.pm.GosPackageStateFlag;
+import android.ext.AppCommunicationScopeEvents;
+import android.ext.AppCommunicationScopeRule;
 import android.ext.KnownSystemPackages;
 import android.ext.DerivedPackageFlag;
 import android.os.Binder;
@@ -26,6 +28,8 @@ import com.android.server.pm.pkg.PackageUserStateInternal;
 import com.android.server.pm.pkg.SharedUserApi;
 import com.android.server.utils.Slogf;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -89,12 +93,28 @@ public class GosPackageStatePmHooks {
         return permission.filterRead(gosPs);
     }
 
+    private static final Object sScopeCacheUpdateLock = new Object();
+
+    private static void onScopeStateUpdated(PackageManagerService pm,
+            List<String> affectedPackages) {
+        synchronized (sScopeCacheUpdateLock) {
+            final Computer snapshot = pm.snapshotComputer();
+            for (String affectedPkg : affectedPackages) {
+                pm.mAppsFilter.onCommunicationScopeChanged(snapshot, affectedPkg);
+            }
+        }
+        AppCommunicationScopeEvents.notifyScopeChanged();
+    }
+
     boolean set(final int callingUid, final int callingPid,
                        String packageName, int userId,
                        GosPackageState update, int editorFlags) {
         final int appId;
         final int uid;
         final GosPackageState updatedGosPs;
+        final boolean scopeChanged;
+        final boolean scopeTightened;
+        final List<String> affectedPackages = new ArrayList<>(1);
 
         final PackageManagerService pm = pkgManager;
         synchronized (pm.mLock) {
@@ -131,6 +151,16 @@ public class GosPackageStatePmHooks {
             GosPackageState currentGosPs = userState.getGosPackageState();
             updatedGosPs = permission.filterWrite(currentGosPs, update);
 
+            boolean prevRestricted = currentGosPs.hasFlag(GosPackageStateFlag.RESTRICT_APP_COMMUNICATION);
+            boolean nextRestricted = updatedGosPs.hasFlag(GosPackageStateFlag.RESTRICT_APP_COMMUNICATION);
+            boolean allowlistChanged = !Arrays.equals(currentGosPs.communicationScopes,
+                    updatedGosPs.communicationScopes);
+            scopeChanged = (prevRestricted != nextRestricted) || (nextRestricted && allowlistChanged);
+            scopeTightened = (!prevRestricted && nextRestricted)
+                    || (prevRestricted && nextRestricted
+                    && AppCommunicationScopeRule.wereAnyPeersRemoved(
+                            currentGosPs.communicationScopes, updatedGosPs.communicationScopes));
+
             SharedUserSetting sharedUser = pm.mSettings.getSharedUserSettingLPr(packageSetting);
 
             if (sharedUser != null) {
@@ -141,10 +171,12 @@ public class GosPackageStatePmHooks {
                     PackageSetting sharedPkgSetting = pm.mSettings.getPackageLPr(sharedPkg.getPackageName());
                     if (sharedPkgSetting != null) {
                         sharedPkgSetting.setGosPackageState(userId, updatedGosPs);
+                        affectedPackages.add(sharedPkgSetting.getPackageName());
                     }
                 }
             } else {
                 packageSetting.setGosPackageState(userId, updatedGosPs);
+                affectedPackages.add(packageName);
             }
 
             // will invalidate app-side caches (GosPackageState.sCache)
@@ -160,7 +192,11 @@ public class GosPackageStatePmHooks {
         }
         Slogf.i(TAG, "set: callingUid: %s, uid: %s, pkgName: %s, value: %s", callingUid, uid, packageName, updatedGosPs);
 
-        if ((editorFlags & EDITOR_FLAG_KILL_UID_AFTER_APPLY) != 0) {
+        if (scopeChanged) {
+            onScopeStateUpdated(pm, affectedPackages);
+        }
+
+        if ((editorFlags & EDITOR_FLAG_KILL_UID_AFTER_APPLY) != 0 || scopeTightened) {
             final long token = Binder.clearCallingIdentity();
             try {
                 // important to call outside the 'synchronized (pm.mLock)' section, may deadlock otherwise
@@ -364,6 +400,69 @@ public class GosPackageStatePmHooks {
         }
     }
 
+    /**
+     * Strips {@code removedPackageName} from all other apps' communication scope allowlists in
+     * {@code userId} (or all users when {@code userId == UserHandle.USER_ALL}) on full uninstall,
+     * preventing package-name squatting on reinstall.
+     */
+    static void onPackageRemovedForUser(PackageManagerService pm, String removedPackageName,
+            int userId) {
+        if (removedPackageName == null || removedPackageName.isEmpty()) {
+            return;
+        }
+        final List<String> modifiedPackages = new ArrayList<>();
+        synchronized (pm.mLock) {
+            final int[] userIds;
+            if (userId == UserHandle.USER_ALL) {
+                userIds = pm.mUserManager.getUserIds();
+            } else {
+                userIds = new int[]{userId};
+            }
+
+            final var packages = pm.mSettings.getPackagesLocked();
+            for (int u : userIds) {
+                boolean anyChangedInUser = false;
+                for (int i = packages.size() - 1; i >= 0; i--) {
+                    PackageSetting ps = packages.valueAt(i);
+                    if (ps == null || removedPackageName.equals(ps.getPackageName())) {
+                        continue;
+                    }
+                    PackageUserStateInternal us = ps.getUserStates().get(u);
+                    if (us == null) {
+                        continue;
+                    }
+                    GosPackageState current = us.getGosPackageState();
+                    byte[] raw = current.communicationScopes;
+                    if (raw == null || raw.length == 0) {
+                        continue;
+                    }
+                    byte[] updatedRaw = AppCommunicationScopeRule.removePackageFromAllowlist(
+                            raw, removedPackageName);
+                    if (updatedRaw == raw) {
+                        continue;
+                    }
+                    GosPackageState updated = new GosPackageState(
+                            current.flagStorage1, current.packageFlagStorage,
+                            current.storageScopes, current.contactScopes, updatedRaw);
+                    if (GosPackageState.DEFAULT.equals(updated)) {
+                        updated = GosPackageState.DEFAULT;
+                    }
+                    ps.setGosPackageState(u, updated);
+                    anyChangedInUser = true;
+                    if (!modifiedPackages.contains(ps.getPackageName())) {
+                        modifiedPackages.add(ps.getPackageName());
+                    }
+                }
+                if (anyChangedInUser) {
+                    pm.scheduleWritePackageRestrictions(u);
+                }
+            }
+        }
+        if (!modifiedPackages.isEmpty()) {
+            onScopeStateUpdated(pm, modifiedPackages);
+        }
+    }
+
     static int runShellCommand(PackageManagerShellCommand cmd) {
         String packageName = cmd.getNextArgRequired();
         int userId = Integer.parseInt(cmd.getNextArgRequired());
@@ -393,6 +492,17 @@ public class GosPackageStatePmHooks {
                     ed.setStorageScopes(getByteArrArg(cmd));
                 case "set-contact-scopes" ->
                     ed.setContactScopes(getByteArrArg(cmd));
+                case "set-communication-scopes" ->
+                    ed.setCommunicationScopes(getByteArrArg(cmd));
+                case "set-communication-scope-packages" -> {
+                    String csv = cmd.getNextArgRequired();
+                    if ("null".equals(csv) || csv.isEmpty()) {
+                        ed.setCommunicationScopes(null);
+                    } else {
+                        ed.setCommunicationScopes(AppCommunicationScopeRule.encodeAllowlist(
+                                Arrays.asList(csv.split(","))));
+                    }
+                }
                 case "set-kill-uid-after-apply" ->
                     ed.setKillUidAfterApply(Boolean.parseBoolean(cmd.getNextArgRequired()));
                 case "set-notify-uid-after-apply" ->

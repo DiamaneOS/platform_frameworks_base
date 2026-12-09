@@ -71,6 +71,7 @@ import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.FgThread;
 import com.android.server.compat.CompatChange;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.om.OverlayReferenceMapper;
 import com.android.server.pm.AppsFilterUtils.ComputeComponentVisibility;
 import com.android.server.pm.ext.PackageExt;
@@ -870,7 +871,7 @@ public final class AppsFilterImpl extends AppsFilterLocked implements Watchable,
 
             synchronized (mImplicitlyQueryableLock) {
                 if (mNeedToUpdateCacheForImplicitAccess) {
-                    updateShouldFilterCacheForImplicitAccess();
+                    updateShouldFilterCacheForImplicitAccess(snapshot);
                     mNeedToUpdateCacheForImplicitAccess = false;
                 }
                 mCacheReady = true;
@@ -908,22 +909,50 @@ public final class AppsFilterImpl extends AppsFilterLocked implements Watchable,
     }
 
     @GuardedBy("mImplicitlyQueryableLock")
-    private void updateShouldFilterCacheForImplicitAccess() {
-        updateShouldFilterCacheForImplicitAccess(mRetainedImplicitlyQueryable);
-        updateShouldFilterCacheForImplicitAccess(mImplicitlyQueryable);
+    private void updateShouldFilterCacheForImplicitAccess(Computer snapshot) {
+        updateShouldFilterCacheForImplicitAccess(snapshot, mRetainedImplicitlyQueryable);
+        updateShouldFilterCacheForImplicitAccess(snapshot, mImplicitlyQueryable);
     }
 
     private void updateShouldFilterCacheForImplicitAccess(
-            WatchedSparseSetArray<Integer> queriesMap) {
+            Computer snapshot, WatchedSparseSetArray<Integer> queriesMap) {
         synchronized (mCacheLock) {
             for (int i = 0; i < queriesMap.size(); i++) {
                 Integer callingUid = queriesMap.keyAt(i);
                 ArraySet<Integer> targetUids = queriesMap.get(callingUid);
                 for (Integer targetUid : targetUids) {
+                    if (AppCommunicationScope.shouldFilterUids(snapshot, callingUid, targetUid)) {
+                        continue;
+                    }
                     mShouldFilterCache.put(callingUid, targetUid, false);
                 }
             }
         }
+    }
+
+    /**
+     * Synchronously refreshes or invalidates {@code AppsFilter} cache entries when a package's
+     * App Communication Scope changes.
+     */
+    public void onCommunicationScopeChanged(Computer snapshot, String packageName) {
+        if (!mCacheReady) {
+            invalidateCache("communicationScopeChanged: " + packageName);
+            onChanged();
+            return;
+        }
+        final ArrayMap<String, ? extends PackageStateInternal> settings =
+                snapshot.getPackageStates();
+        final PackageStateInternal subjectSetting = settings.get(packageName);
+        if (subjectSetting == null) {
+            return;
+        }
+        final UserInfo[] users = snapshot.getUserInfos();
+        synchronized (mCacheLock) {
+            updateShouldFilterCacheForPackage(snapshot, null /* skipPackage */,
+                    subjectSetting, settings, users, USER_ALL,
+                    settings.size() /*maxIndex*/);
+        }
+        onChanged();
     }
 
     private void updateShouldFilterCacheForPackage(Computer snapshot,
