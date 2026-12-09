@@ -70,10 +70,13 @@ import android.content.IntentFilter;
 import android.content.om.IOverlayManager;
 import android.content.om.OverlayInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.GosPackageState;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
+import android.ext.AppCommunicationScopeEvents;
+import android.ext.AppCommunicationScopeRule;
 import android.content.res.Resources;
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -163,6 +166,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -473,6 +477,9 @@ public class SettingsProvider extends ContentProvider {
         });
         ServiceManager.addService("settings", new SettingsService(this));
         ServiceManager.addService("device_config", new DeviceConfigService(this));
+        AppCommunicationScopeEvents.setOnScopeChangedListener(() ->
+                mSettingsRegistry.mGenerationRegistry.incrementSecureGenerationsForKeys(
+                        ScopedSecureSettingKeys.FILTERED_KEYS.keySet()));
         return true;
     }
 
@@ -502,6 +509,24 @@ public class SettingsProvider extends ContentProvider {
                 if (callingDeviceId != Context.DEVICE_ID_DEFAULT
                         && (setting == null || setting.isNull())) {
                     setting = getSecureSetting(name, requestingUserId, Context.DEVICE_ID_DEFAULT);
+                }
+                final int callingUid = Binder.getCallingUid();
+                if (ScopedSecureSettingKeys.isFilteredKey(name)
+                        && UserHandle.getAppId(callingUid) >= Process.FIRST_APPLICATION_UID
+                        && setting != null && !setting.isNull()) {
+                    final int callingUserId =
+                            resolveCallingUserIdEnforcingPermissions(requestingUserId);
+                    final int owningUserId =
+                            resolveOwningUserIdForSecureSetting(callingUserId, name);
+                    final String effective = getEffectiveValue(
+                            setting, getRedactedSettingsMap(SETTINGS_TYPE_SECURE));
+                    final String filtered = filterScopedSecureSettingValue(
+                            name, effective, callingUid, callingUserId, owningUserId);
+                    if (!Objects.equals(filtered, effective)) {
+                        return packageFilteredValueForCallResult(SETTINGS_TYPE_SECURE, name,
+                                requestingUserId, callingDeviceId, setting, filtered,
+                                isTrackingGeneration(args));
+                    }
                 }
                 return packageValueForCallResult(SETTINGS_TYPE_SECURE, name, requestingUserId,
                         callingDeviceId, setting, isTrackingGeneration(args));
@@ -692,6 +717,26 @@ public class SettingsProvider extends ContentProvider {
                 final int userId = UserHandle.getCallingUserId();
                 if (args.name != null) {
                     Setting setting = getSecureSetting(args.name, userId, callingDeviceId);
+                    final int callingUid = Binder.getCallingUid();
+                    if (ScopedSecureSettingKeys.isFilteredKey(args.name)
+                            && setting != null && !setting.isNull()
+                            && UserHandle.getAppId(callingUid) >= Process.FIRST_APPLICATION_UID) {
+                        final int callingUserId = resolveCallingUserIdEnforcingPermissions(userId);
+                        final int owningUserId = resolveOwningUserIdForSecureSetting(
+                                callingUserId, args.name);
+                        final String effective = getEffectiveValue(
+                                setting, sReadableSecureSettingsWithRedactedValue);
+                        final String filtered = filterScopedSecureSettingValue(
+                                args.name, effective, callingUid, callingUserId, owningUserId);
+                        MatrixCursor cursor = new MatrixCursor(
+                                normalizedProjection, filtered != null ? 1 : 0);
+                        if (filtered != null) {
+                            appendSettingToCursor(cursor, String.valueOf(setting.getId()),
+                                    setting.getName(), filtered,
+                                    String.valueOf(setting.isValuePreservedInRestore()));
+                        }
+                        return cursor;
+                    }
                     return packageSettingForQuery(setting, normalizedProjection,
                             sReadableSecureSettingsWithRedactedValue);
                 } else {
@@ -1755,12 +1800,30 @@ public class SettingsProvider extends ContentProvider {
         }
     }
 
+    private static final class RawSecureRow {
+        final String id;
+        final String name;
+        final String value;
+        final String preservedInRestore;
+        final int owningUserId;
+
+        RawSecureRow(String id, String name, String value, String preservedInRestore,
+                int owningUserId) {
+            this.id = id;
+            this.name = name;
+            this.value = value;
+            this.preservedInRestore = preservedInRestore;
+            this.owningUserId = owningUserId;
+        }
+    }
+
     private Cursor getAllSecureSettings(int userId, int deviceId, String[] projection) {
         if (DEBUG) {
             Slog.v(LOG_TAG, "getAllSecureSettings(" + userId + ")");
         }
 
         // Resolve the userId on whose behalf the call is made.
+        final int callingUid = Binder.getCallingUid();
         final int callingUserId = resolveCallingUserIdEnforcingPermissions(userId);
 
         // The relevant "calling package" userId will be the owning userId for some
@@ -1770,14 +1833,14 @@ public class SettingsProvider extends ContentProvider {
                 Settings.Secure.ANDROID_ID);
         final PackageInfo ssaidCallingPkg = getCallingPackageInfo(ssaidUserId);
 
+        final String[] normalizedProjection = normalizeProjection(projection);
+        final ArrayList<RawSecureRow> rawRows;
         synchronized (mLock) {
             List<String> names = getSettingsNamesLocked(SETTINGS_TYPE_SECURE, callingUserId,
                     deviceId);
 
             final int nameCount = names.size();
-
-            String[] normalizedProjection = normalizeProjection(projection);
-            MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
+            rawRows = new ArrayList<>(nameCount);
 
             for (int i = 0; i < nameCount; i++) {
                 String name = names.get(i);
@@ -1813,11 +1876,101 @@ public class SettingsProvider extends ContentProvider {
                 }
 
                 String value = getEffectiveValue(setting, sReadableSecureSettingsWithRedactedValue);
-                appendSettingToCursor(result, String.valueOf(setting.getId()), setting.getName(),
-                        value, String.valueOf(setting.isValuePreservedInRestore()));
+                rawRows.add(new RawSecureRow(String.valueOf(setting.getId()), setting.getName(),
+                        value, String.valueOf(setting.isValuePreservedInRestore()), owningUserId));
             }
+        }
 
-            return result;
+        // Perform scope filtering strictly outside synchronized (mLock).
+        final boolean isThirdPartyCaller =
+                UserHandle.getAppId(callingUid) >= Process.FIRST_APPLICATION_UID;
+        final MatrixCursor result = new MatrixCursor(normalizedProjection, rawRows.size());
+        for (int i = 0, count = rawRows.size(); i < count; i++) {
+            final RawSecureRow row = rawRows.get(i);
+            String value = row.value;
+            if (isThirdPartyCaller && ScopedSecureSettingKeys.isFilteredKey(row.name)) {
+                value = filterScopedSecureSettingValue(
+                        row.name, value, callingUid, callingUserId, row.owningUserId);
+                if (value == null) {
+                    continue;
+                }
+            }
+            appendSettingToCursor(result, row.id, row.name, value, row.preservedInRestore);
+        }
+        return result;
+    }
+
+    /**
+     * Applies the scope-only App Communication Scope rule to component/package-naming
+     * {@code Settings.Secure} values strictly outside {@code mLock} and under cleared Binder
+     * identity (so {@code IPackageManager.getGosPackageState} and {@code getApplicationInfo}
+     * execute with full system_server privileges).
+     */
+    @Nullable
+    private String filterScopedSecureSettingValue(@NonNull String name, @Nullable String value,
+            int callingUid, int callingUserId, int owningUserId) {
+        final int callingAppId = UserHandle.getAppId(callingUid);
+        if (value == null || value.isEmpty() || callingAppId < Process.FIRST_APPLICATION_UID) {
+            return value;
+        }
+        final IPackageManager pm = mPackageManager;
+        if (pm == null) {
+            return value;
+        }
+        final long token = Binder.clearCallingIdentity();
+        try {
+            final String[] callingPkgs = pm.getPackagesForUid(callingUid);
+            if (callingPkgs == null || callingPkgs.length == 0) {
+                return value;
+            }
+            for (String pkg : callingPkgs) {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0L, callingUserId);
+                if (AppCommunicationScopeRule.isSystemApplicationInfo(ai)) {
+                    return value;
+                }
+            }
+            final GosPackageState callingGosPs =
+                    pm.getGosPackageState(callingPkgs[0], callingUserId);
+
+            return ScopedSecureSettingKeys.filterValue(name, value, targetPkg -> {
+                try {
+                    final ApplicationInfo targetAi =
+                            pm.getApplicationInfo(targetPkg, 0L, owningUserId);
+                    if (targetAi == null) {
+                        // Preserve entries that do not parse as an installed app.
+                        return false;
+                    }
+                    if (AppCommunicationScopeRule.isSystemApplicationInfo(targetAi)) {
+                        return false;
+                    }
+                    final int targetAppId = UserHandle.getAppId(targetAi.uid);
+                    String[] targetPkgs = pm.getPackagesForUid(targetAi.uid);
+                    if (targetPkgs == null || targetPkgs.length == 0) {
+                        targetPkgs = new String[]{targetPkg};
+                    } else {
+                        for (String sibling : targetPkgs) {
+                            if (sibling != null && !sibling.equals(targetPkg)) {
+                                ApplicationInfo siblingAi = pm.getApplicationInfo(
+                                        sibling, 0L, owningUserId);
+                                if (AppCommunicationScopeRule.isSystemApplicationInfo(siblingAi)) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    final GosPackageState targetGosPs =
+                            pm.getGosPackageState(targetPkg, owningUserId);
+                    return AppCommunicationScopeRule.isPairBlocked(
+                            callingAppId, false, callingPkgs, callingGosPs,
+                            targetAppId, false, targetPkgs, targetGosPs);
+                } catch (RemoteException e) {
+                    return false;
+                }
+            });
+        } catch (RemoteException e) {
+            return value;
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
     }
 
@@ -2998,6 +3151,27 @@ public class SettingsProvider extends ContentProvider {
         return ActivityManager.handleIncomingUser(Binder.getCallingPid(),
                 Binder.getCallingUid(), requestingUserId, false, true,
                 "get/set setting for user", null);
+    }
+
+    private Bundle packageFilteredValueForCallResult(int type, @NonNull String name, int userId,
+            int deviceId, @Nullable Setting setting, @Nullable String filteredValue,
+            boolean trackingGeneration) {
+        if (!trackingGeneration) {
+            return filteredValue == null ? NULL_SETTING_BUNDLE
+                    : Bundle.forPair(Settings.NameValueTable.VALUE, filteredValue);
+        }
+        Bundle result = new Bundle();
+        result.putString(Settings.NameValueTable.VALUE, filteredValue);
+        synchronized (mLock) {
+            if ((setting != null && !setting.isNull()) || isSettingPreDefined(name, type)) {
+                mSettingsRegistry.mGenerationRegistry.addGenerationData(result,
+                        SettingsState.makeKey(type, userId, deviceId), name);
+            } else {
+                mSettingsRegistry.mGenerationRegistry.addGenerationDataForUnsetSettings(result,
+                        SettingsState.makeKey(type, userId, deviceId));
+            }
+        }
+        return result;
     }
 
     private Bundle packageValueForCallResult(int type, @NonNull String name, int userId,

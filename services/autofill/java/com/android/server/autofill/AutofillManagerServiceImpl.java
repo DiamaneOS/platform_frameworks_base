@@ -77,6 +77,7 @@ import android.util.DebugUtils;
 import android.util.LocalLog;
 import android.util.Pair;
 import android.util.Slog;
+import android.content.pm.PackageManagerInternal;
 import android.util.SparseArray;
 import android.view.autofill.AutofillFeatureFlags;
 import android.view.autofill.AutofillId;
@@ -97,6 +98,7 @@ import com.android.server.autofill.AutofillManagerService.DisabledInfoCache;
 import com.android.server.autofill.RemoteAugmentedAutofillService.RemoteAugmentedAutofillServiceCallbacks;
 import com.android.server.autofill.ui.AutofillUiPresenter;
 import com.android.server.contentcapture.ContentCaptureManagerInternal;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.infra.AbstractPerUserSystemService;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.pm.UserManagerInternal;
@@ -401,6 +403,11 @@ final class AutofillManagerServiceImpl
     }
 
     @GuardedBy("mLock")
+    int getAutofillServiceUidLocked() {
+        return getServiceUidLocked();
+    }
+
+    @GuardedBy("mLock")
     void removeClientLocked(IAutoFillManagerClient client) {
         if (mClients != null) {
             mClients.unregister(client);
@@ -451,6 +458,19 @@ final class AutofillManagerServiceImpl
         boolean forAugmentedAutofillOnly = (flags
                 & FLAG_ADD_CLIENT_ENABLED_FOR_AUGMENTED_AUTOFILL_ONLY) != 0;
         if (!isEnabledLocked() && !forAugmentedAutofillOnly) {
+            return 0;
+        }
+
+        final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+        if (!forAugmentedAutofillOnly) {
+            final int serviceUid = getServiceUidLocked();
+            if (serviceUid >= 0 && AppCommunicationScope.shouldFilterUids(pmi, clientUid, serviceUid)) {
+                return 0;
+            }
+        } else if (mRemoteAugmentedAutofillServiceInfo != null
+                && mRemoteAugmentedAutofillServiceInfo.applicationInfo != null
+                && AppCommunicationScope.shouldFilterUids(
+                        pmi, clientUid, mRemoteAugmentedAutofillServiceInfo.applicationInfo.uid)) {
             return 0;
         }
 

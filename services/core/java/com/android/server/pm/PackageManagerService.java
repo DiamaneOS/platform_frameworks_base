@@ -8768,7 +8768,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService 
             return;
         }
 
-        if (PackageManagerHooks.shouldFilterApplication(recipientPsi, null, userId,
+        if (PackageManagerHooks.shouldFilterApplication(snapshot, recipientPsi, null, userId,
                 visiblePsi, UserHandle.getUserId(visibleUid))) {
             return;
         }

@@ -34,6 +34,7 @@ import static android.content.pm.GosPackageStateFlag.FORCE_MEMTAG;
 import static android.content.pm.GosPackageStateFlag.FORCE_MEMTAG_NON_DEFAULT;
 import static android.content.pm.GosPackageStateFlag.FORCE_MEMTAG_SUPPRESS_NOTIF;
 import static android.content.pm.GosPackageStateFlag.PLAY_INTEGRITY_API_USED_AT_LEAST_ONCE;
+import static android.content.pm.GosPackageStateFlag.RESTRICT_APP_COMMUNICATION;
 import static android.content.pm.GosPackageStateFlag.RESTRICT_MEMORY_DYN_CODE_LOADING;
 import static android.content.pm.GosPackageStateFlag.RESTRICT_MEMORY_DYN_CODE_LOADING_NON_DEFAULT;
 import static android.content.pm.GosPackageStateFlag.RESTRICT_MEMORY_DYN_CODE_LOADING_SUPPRESS_NOTIF;
@@ -55,6 +56,7 @@ import static android.content.pm.GosPackageStateFlag.USE_HARDWARE_VIDEO_DECODING
 import static android.content.pm.GosPackageStateFlag.USE_HARDWARE_VIDEO_DECODING_NON_DEFAULT;
 import static com.android.server.pm.GosPackageStatePermission.ALLOW_CROSS_USER_PROFILE_READS;
 import static com.android.server.pm.GosPackageStatePermission.ALLOW_CROSS_USER_PROFILE_WRITES;
+import static com.android.server.pm.GosPackageStatePermission.FIELD_COMMUNICATION_SCOPES;
 import static com.android.server.pm.GosPackageStatePermission.FIELD_CONTACT_SCOPES;
 import static com.android.server.pm.GosPackageStatePermission.FIELD_PACKAGE_FLAGS;
 import static com.android.server.pm.GosPackageStatePermission.FIELD_STORAGE_SCOPES;
@@ -153,6 +155,7 @@ class GosPackageStatePermissions {
                 ALLOW_CLIPBOARD_READ_NON_DEFAULT,
                 ALLOW_CLIPBOARD_READ,
                 SUPPRESS_CLIPBOARD_ACCESS_DENIAL_NOTIF,
+                RESTRICT_APP_COMMUNICATION,
                 USE_HARDWARE_VIDEO_DECODING_NON_DEFAULT,
                 USE_HARDWARE_VIDEO_DECODING,
         };
@@ -161,6 +164,7 @@ class GosPackageStatePermissions {
                 .readWriteFlags(playIntegrityFlags)
                 .readFlags(STORAGE_SCOPES_ENABLED, CONTACT_SCOPES_ENABLED)
                 .readFields(FIELD_PACKAGE_FLAGS)
+                .readWriteField(FIELD_COMMUNICATION_SCOPES)
                 .crossUserPermission(ALLOW_CROSS_USER_PROFILE_READS)
                 .crossUserPermission(ALLOW_CROSS_USER_PROFILE_WRITES)
                 // note that this applies to all packages that run in the android.uid.system sharedUserId,

@@ -287,6 +287,7 @@ import com.android.server.am.ServiceRecord.ShortFgsInfo;
 import com.android.server.am.ServiceRecord.TimeLimitedFgsInfo;
 import com.android.server.am.psc.Constants.OomAdjust;
 import com.android.server.am.psc.SyncBatchSession;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.ext.SystemErrorNotification;
 import com.android.server.pm.KnownPackages;
 import com.android.server.privatecompute.PccSandboxManagerInternal;
@@ -6441,6 +6442,10 @@ public final class ActiveServices {
                 return;
             }
         }
+        pruneBlockedServiceConnectionsLocked(r, -1, -1);
+        if (!mRestartingServices.contains(r)) {
+            return;
+        }
         final @NeededReason int needed = r.getNeededReasonsLocked(false, false);
         if (needed == ServiceRecord.NEEDED_NONE) {
             // Paranoia: is this service actually needed?  In theory a service that is not
@@ -8374,6 +8379,44 @@ public final class ActiveServices {
     }
 
     @GuardedBy("mAm")
+    private void pruneBlockedServiceConnectionsLocked(ServiceRecord sr,
+            int callingUid, int callingPid) {
+        final int serviceUid = getServiceUid(sr);
+        final ArrayMap<IBinder, ArrayList<ConnectionRecord>> connections = sr.getConnections();
+        ArrayList<ConnectionRecord> toRemove = null;
+        for (int conni = connections.size() - 1; conni >= 0; conni--) {
+            final ArrayList<ConnectionRecord> clist = connections.valueAt(conni);
+            for (int i = clist.size() - 1; i >= 0; i--) {
+                final ConnectionRecord cr = clist.get(i);
+                if (cr.binding != null && cr.binding.client != null
+                        && AppCommunicationScope.shouldFilterUids(
+                                mAm.getPackageManagerInternal(),
+                                cr.binding.client.uid, serviceUid)) {
+                    if (toRemove == null) {
+                        toRemove = new ArrayList<>();
+                    }
+                    toRemove.add(cr);
+                }
+            }
+        }
+        if (toRemove == null) {
+            return;
+        }
+        for (int i = 0; i < toRemove.size(); i++) {
+            final ConnectionRecord cr = toRemove.get(i);
+            final ComponentName clientSideComponentName =
+                    cr.aliasComponent != null ? cr.aliasComponent : sr.name;
+            try {
+                cr.conn.connected(clientSideComponentName, null, null, true);
+            } catch (Exception e) {
+                Slog.w(TAG, "Failure disconnecting scope-blocked service "
+                        + sr.shortInstanceName, e);
+            }
+            removeConnectionLocked(cr, null, null, true, callingUid, callingPid);
+        }
+    }
+
+    @GuardedBy("mAm")
     final void killServicesLocked(ProcessRecord app, boolean allowRestart) {
         final ProcessServiceRecord psr = app.mServices;
         final int callingUid = mAm.mInjector.getCallingUid();
@@ -8513,6 +8556,13 @@ public final class ActiveServices {
                         Slog.wtf(TAG, "Service " + sr + " in process " + app
                                 + " not same as in map: " + curRec);
                     }
+                    continue;
+                }
+
+                // Sever any existing client connections now blocked by App Communication Scopes
+                // so a killed restricted app cannot be restarted by a blocked BIND_AUTO_CREATE.
+                pruneBlockedServiceConnectionsLocked(sr, callingUid, callingPid);
+                if (smap.mServicesByInstanceName.get(sr.instanceName) != sr) {
                     continue;
                 }
 
