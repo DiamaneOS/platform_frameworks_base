@@ -293,6 +293,7 @@ import android.app.ActivityManagerInternal.OomAdjReason;
 import android.app.ActivityOptions.SourceInfo.SourceType;
 import android.app.ActivityTaskManager.RootTaskInfo;
 import android.app.ActivityThread;
+import com.android.server.ext.AppCommunicationScope;
 import android.app.AnrController;
 import android.app.AnrTypes;
 import android.app.AnrTypes.AnrType;
@@ -3108,6 +3109,14 @@ public class ActivityManagerService extends IActivityManager.Stub
                                 PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__ASSOCIATION_WITH_SYSTEM_UID
                                 : PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
                         true);
+            }
+
+            // Scope-only App Communication Scope enforcement across manifest/dynamic broadcasts,
+            // services, and ContentProviders (never general filterAppAccess).
+            if (AppCommunicationScope.shouldFilterUids(getPackageManagerInternal(), uid1, uid2)) {
+                return PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                        PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                        false);
             }
 
             // Check for association on both source and target packages.

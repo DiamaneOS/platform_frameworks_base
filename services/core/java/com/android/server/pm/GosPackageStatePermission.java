@@ -25,9 +25,11 @@ class GosPackageStatePermission {
     static final int FIELD_STORAGE_SCOPES = 0;
     static final int FIELD_CONTACT_SCOPES = 1;
     static final int FIELD_PACKAGE_FLAGS = 2;
+    static final int FIELD_COMMUNICATION_SCOPES = 3;
 
     @IntDef(prefix = "FIELD_", value = {
-            FIELD_STORAGE_SCOPES, FIELD_CONTACT_SCOPES, FIELD_PACKAGE_FLAGS
+            FIELD_STORAGE_SCOPES, FIELD_CONTACT_SCOPES, FIELD_PACKAGE_FLAGS,
+            FIELD_COMMUNICATION_SCOPES
     })
     @Retention(RetentionPolicy.SOURCE)
     @interface Field {}
@@ -214,6 +216,7 @@ class GosPackageStatePermission {
                 , canReadField(FIELD_PACKAGE_FLAGS) ? ps.packageFlagStorage : default_.packageFlagStorage
                 , canReadField(FIELD_STORAGE_SCOPES) ? ps.storageScopes : default_.storageScopes
                 , canReadField(FIELD_CONTACT_SCOPES) ? ps.contactScopes : default_.contactScopes
+                , canReadField(FIELD_COMMUNICATION_SCOPES) ? ps.communicationScopes : default_.communicationScopes
         );
         if (default_.equals(res)) {
             return default_;
@@ -235,6 +238,7 @@ class GosPackageStatePermission {
                 , canWriteField(FIELD_PACKAGE_FLAGS) ? update.packageFlagStorage : current.packageFlagStorage
                 , canWriteField(FIELD_STORAGE_SCOPES) ? update.storageScopes : current.storageScopes
                 , canWriteField(FIELD_CONTACT_SCOPES) ? update.contactScopes : current.contactScopes
+                , canWriteField(FIELD_COMMUNICATION_SCOPES) ? update.communicationScopes : current.communicationScopes
         );
         var default_ = GosPackageState.DEFAULT;
         if (default_.equals(res)) {

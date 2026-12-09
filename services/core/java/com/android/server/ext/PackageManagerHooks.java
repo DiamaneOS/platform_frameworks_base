@@ -168,6 +168,23 @@ public class PackageManagerHooks {
             int callingUserId,
             PackageStateInternal targetPkgSetting, int targetUserId
     ) {
+        return shouldFilterApplication(null, callingPkgSetting, callingSharedPkgSettings,
+                callingUserId, targetPkgSetting, targetUserId);
+    }
+
+    // Called when AppsFilter decides whether to restrict package visibility
+    public static boolean shouldFilterApplication(
+            @Nullable Computer snapshot,
+            @Nullable PackageStateInternal callingPkgSetting,
+            @Nullable ArraySet<PackageStateInternal> callingSharedPkgSettings,
+            int callingUserId,
+            PackageStateInternal targetPkgSetting, int targetUserId
+    ) {
+        if (AppCommunicationScope.shouldFilter(snapshot, callingPkgSetting,
+                callingSharedPkgSettings, callingUserId, targetPkgSetting, targetUserId)) {
+            return true;
+        }
+
         if (callingPkgSetting != null && restrictedVisibilityPackages.contains(callingPkgSetting.getPackageName())) {
             if (!targetPkgSetting.isSystem()) {
                 return true;

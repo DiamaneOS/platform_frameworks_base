@@ -147,6 +147,7 @@ import com.android.server.pm.parsing.PackageInfoUtils;
 import com.android.server.pm.parsing.pkg.AndroidPackageUtils;
 import com.android.server.pm.permission.PermissionManagerServiceInternal;
 import com.android.server.pm.permission.PermissionManagerServiceInternal.HotwordDetectionServiceProvider;
+import com.android.server.ext.AppCommunicationScope;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageState;
 import com.android.server.pm.pkg.PackageStateInternal;
@@ -612,13 +613,23 @@ public class ComputerEngine implements Computer {
                 final boolean resolveForStartNonExported = resolveForStart
                                 && !ai.exported
                                 && !isCallerSameApp(pkgName, filterCallingUid);
-                final boolean blockNormalResolution =
-                        (!resolveForStart || resolveForStartNonExported)
-                                && !isTargetInstantApp
+                final PackageStateInternal targetPsi =
+                        getPackageStateInternal(ai.applicationInfo.packageName,
+                                Process.SYSTEM_UID);
+                final boolean blockScopeResolution =
+                        !isTargetInstantApp
                                 && !isCallerInstantApp
-                                && shouldFilterApplication(
-                                getPackageStateInternal(ai.applicationInfo.packageName,
-                                        Process.SYSTEM_UID), filterCallingUid, userId);
+                                && AppCommunicationScope.shouldFilter(this, filterCallingUid,
+                                        mSettings.getSettingBase(
+                                                UserHandle.getAppId(filterCallingUid)),
+                                        targetPsi, userId);
+                final boolean blockNormalResolution =
+                        blockScopeResolution
+                                || ((!resolveForStart || resolveForStartNonExported)
+                                        && !isTargetInstantApp
+                                        && !isCallerInstantApp
+                                        && shouldFilterApplication(
+                                                targetPsi, filterCallingUid, userId));
                 if (!blockInstantResolution && !blockNormalResolution) {
                     final ResolveInfo ri = new ResolveInfo();
                     ri.activityInfo = ai;
@@ -815,6 +826,22 @@ public class ComputerEngine implements Computer {
                      {@link PackageManager.SKIP_CURRENT_PROFILE} set.
                      */
                     result.addAll(filterIfNotSystemUser(queryResult, userId));
+                    if (instantAppPkgName == null && !result.isEmpty()) {
+                        final SettingBase callingSetting =
+                                mSettings.getSettingBase(UserHandle.getAppId(filterCallingUid));
+                        for (int i = result.size() - 1; i >= 0; i--) {
+                            final ResolveInfo info = result.get(i);
+                            if (info.activityInfo != null) {
+                                final PackageStateInternal targetPsi = getPackageStateInternal(
+                                        info.activityInfo.packageName, Process.SYSTEM_UID);
+                                if (AppCommunicationScope.shouldFilter(
+                                        this, filterCallingUid, callingSetting,
+                                        targetPsi, userId)) {
+                                    result.remove(i);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             addInstant = isInstantAppResolutionAllowed(intent, result, userId,
@@ -835,8 +862,13 @@ public class ComputerEngine implements Computer {
             final PackageStateInternal setting =
                     getPackageStateInternal(pkgName, Process.SYSTEM_UID);
 
-            if (setting != null && setting.getAndroidPackage() != null && (resolveForStart
-                    || !shouldFilterApplication(setting, filterCallingUid, userId))) {
+            final SettingBase callingSetting =
+                    mSettings.getSettingBase(UserHandle.getAppId(filterCallingUid));
+            if (setting != null && setting.getAndroidPackage() != null
+                    && !AppCommunicationScope.shouldFilter(
+                            this, filterCallingUid, callingSetting, setting, userId)
+                    && (resolveForStart
+                            || !shouldFilterApplication(setting, filterCallingUid, userId))) {
                 final List<ResolveInfo> queryResult = mComponentResolver.queryActivities(this,
                         intent, resolvedType, flags, setting.getAndroidPackage().getActivities(),
                         userId);
@@ -1317,9 +1349,11 @@ public class ComputerEngine implements Computer {
                         mSettings.getSettingBase(UserHandle.getAppId(filterCallingUid));
                 PackageStateInternal resolvedSetting =
                         getPackageStateInternal(info.activityInfo.packageName, 0);
-                if (resolveForStart
-                        || !mAppsFilter.shouldFilterApplication(this,
-                        filterCallingUid, callingSetting, resolvedSetting, userId)) {
+                if (!AppCommunicationScope.shouldFilter(
+                        this, filterCallingUid, callingSetting, resolvedSetting, userId)
+                        && (resolveForStart
+                                || !mAppsFilter.shouldFilterApplication(this,
+                                filterCallingUid, callingSetting, resolvedSetting, userId))) {
                     continue;
                 }
             } else if (ephemeralPkgName.equals(info.activityInfo.packageName)) {
@@ -2067,6 +2101,18 @@ public class ComputerEngine implements Computer {
      */
     public final String[] getPackagesForUid(int uid) {
         return getPackagesForUidInternal(uid, Binder.getCallingUid());
+    }
+
+    @Override
+    @Nullable
+    public SettingBase getSettingBaseForUid(int uid) {
+        if (Process.isSdkSandboxUid(uid)) {
+            uid = Process.getAppUidForSdkSandboxUid(uid);
+        }
+        if (Process.isIsolated(uid)) {
+            uid = getIsolatedOwner(uid);
+        }
+        return mSettings.getSettingBase(UserHandle.getAppId(uid));
     }
 
     private String[] getPackagesForUidInternal(int uid, int callingUid) {
