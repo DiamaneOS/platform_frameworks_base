@@ -14591,6 +14591,10 @@ public final class Settings {
         public static final String BATTERY_CHARGE_LIMIT = "battery_charge_limit";
 
         @Hide
+        @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
+        public static final String BATTERY_CHARGE_LIMIT_LEVEL = "battery_charge_limit_level";
+
+        @Hide
         @Protected(restrictReads = false, readWrite = {KnownSystemPackage.SETTINGS,
                 KnownSystemPackage.SETUP_WIZARD})
         public static final String NETWORK_LOCATION = "network_location";

@@ -263,6 +263,19 @@ class HealthServiceWrapperAidl extends HealthServiceWrapper {
         }
     }
 
+    @Override
+    public void setChargeLimit(int percent) throws RemoteException {
+        IHealth service = mLastService.get();
+        if (service == null) {
+            return;
+        }
+        try {
+            service.setChargeLimit(percent);
+        } catch (UnsupportedOperationException | ServiceSpecificException ex) {
+            return;
+        }
+    }
+
     private static void traceBegin(String name) {
         Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, name);
     }

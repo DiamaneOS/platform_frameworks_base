@@ -120,6 +120,15 @@ public abstract class HealthServiceWrapper {
     public void setChargingPolicy(int policy) throws RemoteException {}
 
     /**
+     * Calls into setChargeLimit() in the health HAL. Does nothing if the HAL does not support
+     * it, as with HIDL.
+     *
+     * @param percent the charge limit percentage (e.g. 80 for 80%)
+     * @throws RemoteException for any transaction-level errors
+     */
+    public void setChargeLimit(int percent) throws RemoteException {}
+
+    /**
      * Create a new HealthServiceWrapper instance.
      *
      * @param healthInfoCallback the callback to call when health info changes

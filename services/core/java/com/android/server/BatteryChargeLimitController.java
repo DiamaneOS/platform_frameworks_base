@@ -7,6 +7,7 @@ package com.android.server;
 
 import android.annotation.Nullable;
 import android.content.Context;
+import android.database.ContentObserver;
 import android.ext.power.BatteryChargeLimit;
 import android.hardware.health.BatteryChargingPolicy;
 import android.os.Handler;
@@ -26,6 +27,7 @@ final class BatteryChargeLimitController {
 
     interface PolicySetter {
         void setChargingPolicy(int policy) throws RemoteException;
+        void setChargeLimit(int level) throws RemoteException;
     }
 
     private final Context mContext;
@@ -35,6 +37,7 @@ final class BatteryChargeLimitController {
     // Accessed on mHandler only.
     private boolean mEnabled;
     private int mReportedPolicy = BatteryChargingPolicy.INVALID;
+    private int mChargeLevel = BatteryChargeLimit.CHARGE_LEVEL;
 
     @VisibleForTesting
     BatteryChargeLimitController(Context context, Handler handler, PolicySetter setter) {
@@ -50,10 +53,31 @@ final class BatteryChargeLimitController {
             return null;
         }
         var controller = new BatteryChargeLimitController(context, BackgroundThread.getHandler(),
-                health::setChargingPolicy);
+                new PolicySetter() {
+                    @Override
+                    public void setChargingPolicy(int policy) throws RemoteException {
+                        health.setChargingPolicy(policy);
+                    }
+
+                    @Override
+                    public void setChargeLimit(int level) throws RemoteException {
+                        health.setChargeLimit(level);
+                    }
+                });
         BatteryChargeLimit.getSetting().registerObserver(context, controller.mHandler,
                 setting -> controller.readSetting());
         controller.mHandler.post(controller::readSetting);
+        // Follow the charge limit level and apply it to the health HAL immediately.
+        controller.mContext.getContentResolver().registerContentObserver(
+                android.provider.Settings.Global.getUriFor(
+                        android.provider.Settings.Global.BATTERY_CHARGE_LIMIT_LEVEL),
+                false, new android.database.ContentObserver(controller.mHandler) {
+                    @Override
+                    public void onChange(boolean selfChange) {
+                        controller.readLevel();
+                    }
+                }, controller.mContext.getUserId());
+        controller.mHandler.post(controller::readLevel);
         return controller;
     }
 
@@ -83,6 +107,20 @@ final class BatteryChargeLimitController {
 
     private void readSetting() {
         setEnabled(BatteryChargeLimit.getSetting().get(mContext));
+    }
+
+    private void readLevel() {
+        int level = BatteryChargeLimit.getChargeLevel(mContext);
+        if (level != mChargeLevel) {
+            mChargeLevel = level;
+            try {
+                mSetter.setChargeLimit(level);
+                Slog.d(TAG, "Charge limit level set to " + level);
+            } catch (RemoteException | RuntimeException e) {
+                // A HAL error must not take down system_server.
+                Slog.w(TAG, "Cannot set charge limit level " + level, e);
+            }
+        }
     }
 
     private int desiredPolicy() {
