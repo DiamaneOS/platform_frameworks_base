@@ -20,15 +20,14 @@ package com.android.systemui.screenshot
 import android.net.Uri
 import android.os.Process
 import android.os.UserHandle
-import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.internal.logging.uiEventLoggerFake
-import com.android.systemui.Flags as SysuiFlags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
-import com.android.systemui.screenshot.ui.viewmodel.ActionButtonAppearance
+import com.android.systemui.screenshot.ui.viewmodel.ActionButton
 import com.android.systemui.screenshot.ui.viewmodel.PreviewAction
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
@@ -66,73 +65,66 @@ class DefaultScreenshotActionsProviderDeleteTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun deleteAction_smallScreen_includesButton() =
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .contains(context.getString(R.string.tally_screenshot_delete_description))
         }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun deleteAction_largeScreen_doesNotIncludeButton() =
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .doesNotContain(context.getString(R.string.tally_screenshot_delete_description))
         }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun deleteAction_beforeScreenshotCompleted_deletesOnceSaved() =
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, delete
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.thirdValue.onClick.invoke()
             verify(actionExecutor, never()).deleteScreenshot(any())
 
             actionsProvider.setCompletedScreenshot(validResult)
+            runCurrent()
 
             verify(actionExecutor).deleteScreenshot(eq(validResult.uri))
-            verify(actionExecutor, never()).startSharedTransition(any(), any(), any())
+            verify(actionExecutor, never()).startSharedTransition(any(), any())
         }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun deleteAction_withResult_deletesScreenshot() =
         kosmos.runTest {
             actionsProvider = createActionsProvider()
             actionsProvider.setCompletedScreenshot(validResult)
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, delete
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.thirdValue.onClick.invoke()
+            runCurrent()
 
             verify(actionExecutor).deleteScreenshot(eq(validResult.uri))
         }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun actions_afterScreenshotDeleted_doNothing() =
         kosmos.runTest {
             actionsProvider = createActionsProvider()
@@ -142,30 +134,29 @@ class DefaultScreenshotActionsProviderDeleteTest : SysuiTestCase() {
 
             val previewActionCaptor = argumentCaptor<PreviewAction>()
             verify(actionsCallback).providePreviewAction(previewActionCaptor.capture())
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, delete
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
             previewActionCaptor.firstValue.onClick.invoke()
-            actionButtonCaptor.allValues.forEach { it.invoke() }
+            actionButtonCaptor.allValues.forEach { it.onClick.invoke() }
+            runCurrent()
 
             verifyNoMoreInteractions(actionExecutor)
         }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun pendingAction_whenScreenshotDeleted_isDropped() =
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, delete
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
             // Edit, tapped before saving finished.
-            actionButtonCaptor.secondValue.invoke()
+            actionButtonCaptor.secondValue.onClick.invoke()
             actionsProvider.onScreenshotDeleted()
             actionsProvider.setCompletedScreenshot(validResult)
+            runCurrent()
 
             verifyNoMoreInteractions(actionExecutor)
         }
