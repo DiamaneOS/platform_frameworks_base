@@ -219,7 +219,7 @@ class TouchHandlingViewInteractionHandlerTest : SysuiTestCase() {
             MotionEvent.obtain(secondTapTime, secondTapTime, MotionEvent.ACTION_UP, 123f, 456f, 0),
         )
 
-        verify(onDoubleTapDetected).invoke()
+        verify(onDoubleTapDetected).invoke(123, 456)
         assertThat(delayedRunnable).isNull()
         verify(onLongPressDetected, never()).invoke(anyInt(), anyInt())
     }
