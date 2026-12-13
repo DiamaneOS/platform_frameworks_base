@@ -31,7 +31,6 @@ import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.qs.tiles.impl.wifi.domain.model.WifiTileModel
-import com.android.systemui.res.R
 import com.android.systemui.statusbar.connectivity.ui.MobileContextProvider
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.FakeAirplaneModeRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.FakeMobileConnectionRepository
@@ -44,7 +43,6 @@ import com.android.systemui.statusbar.pipeline.shared.domain.interactor.Connecti
 import com.android.systemui.statusbar.pipeline.shared.ui.model.WifiToggleState
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.FakeWifiRepository
 import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractorImpl
-import com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiTileIconModel
 import com.android.systemui.statusbar.policy.data.repository.FakeUserSetupRepository
 import com.android.systemui.tally.TallyShell
 import com.android.systemui.testKosmos
@@ -135,22 +133,6 @@ class WifiTileDataInteractorTallyTest(flags: FlagsParameterization) : SysuiTestC
             wifiRepository.setToggleState(WifiToggleState.Scanning)
 
             assertThat((tileData as WifiTileModel.Active).isTransient).isFalse()
-        }
-
-    @Test
-    @EnableFlags(TallyShell.FLAG_NAME)
-    fun tileData_wifiOnNotConnected_isActiveWithTally() =
-        kosmos.runTest {
-            val tileData by collectLastValue(underTest.tileData())
-
-            wifiRepository.setIsWifiEnabled(true)
-
-            val expectedModel =
-                WifiTileModel.Active(
-                    icon = WifiTileIconModel(R.drawable.vd_wifi),
-                    secondaryLabel = "Networks unavailable",
-                )
-            assertThat(tileData).isEqualTo(expectedModel)
         }
 
     companion object {

@@ -17,6 +17,7 @@
 package com.android.systemui.tally.shade
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -37,6 +38,7 @@ import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm.SectionProvider
 import com.android.systemui.tally.TallyShell
 import com.google.common.truth.Truth.assertThat
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -71,6 +73,20 @@ class TallySectionSpacingTest : SysuiTestCase() {
 
     private fun px(id: Int) = context.resources.getDimensionPixelSize(id).toFloat()
 
+    private var appFlags: Int? = null
+
+    @After
+    fun restoreAppFlags() {
+        appFlags?.let { context.applicationInfo.flags = it }
+    }
+
+    /** Views stay left to right in an app without RTL support, as the Robolectric test app is. */
+    private fun supportRtl() {
+        val info = context.applicationInfo
+        if (appFlags == null) appFlags = info.flags
+        info.flags = info.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
+    }
+
     /** The header as the shade inflates it, laid out 360 dp wide at [fontScale]. */
     private fun header(
         fontScale: Float = 1f,
@@ -93,7 +109,10 @@ class TallySectionSpacingTest : SysuiTestCase() {
         controller.reinflateView(parent)
         controller.setClearSectionEnabled(clearAll)
         val view = controller.headerView!!
-        if (rtl) view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        if (rtl) {
+            supportRtl()
+            view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
         // Measured as the stack measures its children: its width, and any height it asks for.
         val width = dp(360f, c).toInt()
         view.measure(
