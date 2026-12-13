@@ -22,8 +22,8 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.statusbar.notification.NotificationSectionsFeatureManager
 import com.android.systemui.statusbar.notification.OnboardingAffordanceManager
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
-import com.android.systemui.statusbar.notification.collection.coordinator.ColorizedFgsCoordinator
 import com.android.systemui.statusbar.notification.collection.coordinator.ConversationCoordinator
+import com.android.systemui.statusbar.notification.collection.coordinator.OngoingNotifsCoordinator
 import com.android.systemui.statusbar.notification.collection.coordinator.RankingCoordinator
 import com.android.systemui.statusbar.notification.collection.listbuilder.NotifSection
 import com.android.systemui.statusbar.notification.collection.provider.SectionHeaderVisibilityProvider
@@ -59,7 +59,7 @@ class TallySectionHeadersTest : SysuiTestCase() {
     private val alertingHeader = header("alerting header")
     private val silentHeader = header("silent header")
 
-    private val live = ColorizedFgsCoordinator(TestScope(), mock(), liveHeader).sectioner
+    private val live = OngoingNotifsCoordinator(TestScope(), mock(), mock(), liveHeader).sectioner
     private val conversations = ConversationCoordinator(mock(), mock(), mock(), peopleHeader)
     private val ranking =
         RankingCoordinator(
@@ -98,6 +98,7 @@ class TallySectionHeadersTest : SysuiTestCase() {
             viewBarn,
             mock<BundleBarn>(),
             mock<NodeSpecBuilderLogger>(),
+            mock<OnboardingAffordanceManager>(),
             mock<OnboardingAffordanceManager>(),
             mock<OnboardingAffordanceManager>(),
         )

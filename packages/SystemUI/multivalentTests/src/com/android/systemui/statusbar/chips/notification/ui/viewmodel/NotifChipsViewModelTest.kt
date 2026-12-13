@@ -1802,6 +1802,7 @@ class NotifChipsViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
             componentName = contentIntent?.intent?.component,
             isScreenShareNotification = isScreenShareNotification,
             promotedContent = promotedContent!!,
+            isSensitive = isSensitive,
             creationTime = 0L,
             isAppVisible = false,
             lastAppVisibleTime = null,

@@ -63,6 +63,7 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
 
         conversationNotificationProcessor =
             ConversationNotificationProcessor(
+                kosmos.testableContext,
                 launcherApps,
                 conversationNotificationManager,
                 summarizationDecorator,

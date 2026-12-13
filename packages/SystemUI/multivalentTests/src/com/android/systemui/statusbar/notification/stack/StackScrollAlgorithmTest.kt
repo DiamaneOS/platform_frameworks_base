@@ -2320,7 +2320,7 @@ class StackScrollAlgorithmTest(flags: FlagsParameterization) : SysuiTestCase() {
      * whole, the whole card and the gap under the status bar above it.
      */
     private fun resetViewStates_hunTranslatedAboveScreen(topMargin: Float) {
-        stackScrollAlgorithm.resetViewStates(ambientState, 0)
+        stackScrollAlgorithm.resetViewStates(ambientState)
 
         val gap = px(R.dimen.heads_up_status_bar_padding)
         val expected =

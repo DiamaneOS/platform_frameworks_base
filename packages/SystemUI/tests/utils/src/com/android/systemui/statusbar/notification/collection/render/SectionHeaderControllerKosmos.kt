@@ -24,3 +24,4 @@ var Kosmos.incomingHeaderController by Kosmos.Fixture { mock<SectionHeaderContro
 var Kosmos.peopleHeaderController by Kosmos.Fixture { mock<SectionHeaderController>() }
 var Kosmos.alertingHeaderController by Kosmos.Fixture { mock<SectionHeaderController>() }
 var Kosmos.highlightsHeaderController by Kosmos.Fixture { mock<SectionHeaderController>() }
+var Kosmos.liveHeaderController by Kosmos.Fixture { mock<SectionHeaderController>() }

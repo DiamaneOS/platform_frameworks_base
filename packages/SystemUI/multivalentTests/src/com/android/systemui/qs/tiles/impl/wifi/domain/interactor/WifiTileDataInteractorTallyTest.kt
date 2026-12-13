@@ -25,8 +25,6 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider
 import android.platform.test.flag.junit.FlagsParameterization
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.flags.FakeFeatureFlagsClassic
-import com.android.systemui.flags.Flags
 import com.android.systemui.flags.andSceneContainer
 import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.kosmos.runTest
@@ -42,6 +40,7 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIc
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractorImpl
 import com.android.systemui.statusbar.pipeline.mobile.util.FakeMobileMappingsProxy
 import com.android.systemui.statusbar.pipeline.shared.data.repository.FakeConnectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.ConnectivityInteractor
 import com.android.systemui.statusbar.pipeline.shared.ui.model.WifiToggleState
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.FakeWifiRepository
 import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractorImpl
@@ -101,13 +100,10 @@ class WifiTileDataInteractorTallyTest(flags: FlagsParameterization) : SysuiTestC
                 mobileConnectionsRepository,
                 mock<CarrierConfigTracker>(),
                 tableLogBuffer,
-                connectivityRepository,
+                ConnectivityInteractor(connectivityRepository),
                 FakeUserSetupRepository(),
                 testScope.backgroundScope,
                 context,
-                FakeFeatureFlagsClassic().also {
-                    it.set(Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS, true)
-                },
             )
 
         underTest = WifiTileDataInteractor(context, FakeAirplaneModeRepository(), wifiInteractor)

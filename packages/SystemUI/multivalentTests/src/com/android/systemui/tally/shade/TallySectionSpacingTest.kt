@@ -39,6 +39,8 @@ import com.android.systemui.tally.TallyShell
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -57,7 +59,9 @@ class TallySectionSpacingTest : SysuiTestCase() {
 
     private val card = mock<View>()
     private val nextCard = mock<View>()
-    private val sections = mock<SectionProvider>()
+    // Cards group into rounded clusters unless a test says otherwise, as most sections' cards do.
+    private val sections =
+        mock<SectionProvider> { on { areRoundedClustersEnabled(any()) } doReturn true }
 
     private fun dp(value: Float, c: Context = context) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, c.resources.displayMetrics)
@@ -271,16 +275,16 @@ class TallySectionSpacingTest : SysuiTestCase() {
 
     @Test
     fun liveCards_areEightDpApart_inTheShade() {
-        whenever(sections.isGroupingDisabled(nextCard)).thenReturn(true)
+        whenever(sections.areRoundedClustersEnabled(nextCard)).thenReturn(false)
         val gap = algorithm().getGapHeightForChild(sections, 2, nextCard, card, 0f, false)
         if (TallyShell.isEnabled) {
             assertThat(gap).isEqualTo(0f)
         } else {
-            assertThat(gap).isEqualTo(px(R.dimen.grouping_disabled_section_gap_height))
+            assertThat(gap).isEqualTo(px(R.dimen.rounded_clusters_disabled_section_gap_height))
         }
         // The lock screen keeps stock's gap.
         assertThat(algorithm().getGapHeightForChild(sections, 2, nextCard, card, 0f, true))
-            .isEqualTo(px(R.dimen.grouping_disabled_section_gap_height))
+            .isEqualTo(px(R.dimen.rounded_clusters_disabled_section_gap_height))
     }
 
     @Test
