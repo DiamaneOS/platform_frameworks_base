@@ -16,6 +16,10 @@
 
 package de.diamaneos.decode.client;
 
+import android.Manifest;
+import android.app.UiAutomation;
+import android.content.Context;
+import android.content.Intent;
 import android.os.ParcelFileDescriptor;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.IOException;
@@ -34,6 +38,17 @@ final class DeviceShell {
                 input.write((command + "\n").getBytes(StandardCharsets.UTF_8));
             }
             return new String(output.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Sends a broadcast with the shell's MODIFY_AUDIO_ROUTING, for SystemUI's media output receiver. */
+    static void sendBroadcastWithAudioRouting(Context context, Intent intent) {
+        final UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        ui.adoptShellPermissionIdentity(Manifest.permission.MODIFY_AUDIO_ROUTING);
+        try {
+            context.sendBroadcast(intent);
+        } finally {
+            ui.dropShellPermissionIdentity();
         }
     }
 }
