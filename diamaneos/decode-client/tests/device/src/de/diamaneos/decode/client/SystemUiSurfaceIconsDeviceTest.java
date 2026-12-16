@@ -305,7 +305,10 @@ public class SystemUiSurfaceIconsDeviceTest {
                     .build());
             SystemClock.sleep(2_000);
 
-            mContext.sendBroadcast(new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+            // SystemUI's receiver takes only senders that hold MODIFY_AUDIO_ROUTING, and only its internal
+            // action names the user.
+            DeviceShell.sendBroadcastWithAudioRouting(mContext,
+                    new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG_INTERNAL")
                     .setPackage(SYSUI)
                     .putExtra("package_name", mContext.getPackageName())
                     .putExtra("user_handle", Process.myUserHandle()));

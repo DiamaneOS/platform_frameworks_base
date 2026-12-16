@@ -218,7 +218,10 @@ public class PhoneProofsDeviceTest {
         final long dialogUser = arg("dialogUser", -1);
         if (dialogUser >= 0) {
             Thread.sleep(arg("dialogAfterMs", 3_000));
-            mContext.sendBroadcast(new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+            // SystemUI's receiver takes only senders that hold MODIFY_AUDIO_ROUTING, and only its internal
+            // action names the user.
+            DeviceShell.sendBroadcastWithAudioRouting(mContext,
+                    new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG_INTERNAL")
                     .setPackage("com.android.systemui")
                     .putExtra("package_name", mContext.getPackageName())
                     .putExtra("user_handle", UserHandle.of((int) dialogUser)));
