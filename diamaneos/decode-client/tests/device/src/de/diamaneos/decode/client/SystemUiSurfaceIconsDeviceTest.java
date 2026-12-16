@@ -28,6 +28,8 @@ import android.app.NotificationManager;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -137,6 +139,18 @@ public class SystemUiSurfaceIconsDeviceTest {
             }
         }
         return count;
+    }
+
+    /** SystemUI's own text for a string resource, in the phone's language. */
+    private String sysuiString(String name) {
+        try {
+            final Resources res = mContext.getPackageManager().getResourcesForApplication(SYSUI);
+            final int id = res.getIdentifier(name, "string", SYSUI);
+            assertTrue("SystemUI has no string " + name, id != 0);
+            return res.getString(id);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new AssertionError("no " + SYSUI, e);
+        }
     }
 
     private AccessibilityNodeInfo findNodeByText(String needle, boolean exact) {
@@ -364,11 +378,13 @@ public class SystemUiSurfaceIconsDeviceTest {
             shell("am start -W -n " + TUNER_COMPONENT);
             SystemClock.sleep(1_000);
             // Dismiss the one-time System UI Tuner warning dialog if it appears.
-            clickText("GOT IT", true, 2_000);
+            clickText(sysuiString("got_it"), true, 2_000);
             SystemClock.sleep(500);
-            assertTrue("could not open Lock screen in System UI Tuner", clickText("Lock screen", false, 5_000));
+            assertTrue("could not open Lock screen in System UI Tuner",
+                    clickText(sysuiString("tuner_lock_screen"), false, 5_000));
             SystemClock.sleep(700);
-            assertTrue("could not open Left shortcut in System UI Tuner", clickText("Left shortcut", false, 5_000));
+            assertTrue("could not open Left shortcut in System UI Tuner",
+                    clickText(sysuiString("lockscreen_shortcut_left"), false, 5_000));
             SystemClock.sleep(1_500);
 
             int colouredIcons = 0;
@@ -417,6 +433,7 @@ public class SystemUiSurfaceIconsDeviceTest {
     @Test
     public void keyboardShortcutHelperShowsDecodedIconPixels() {
         final String sysuiPid = shell("pidof " + SYSUI).trim();
+        final String appShortcutsLabel = sysuiString("shortcut_helper_category_app_shortcuts");
         try {
             shell("setprop log.tag.VmDecodeMade DEBUG");
             shell("logcat -b all -c");
@@ -432,7 +449,7 @@ public class SystemUiSurfaceIconsDeviceTest {
                 }
             }
             assertTrue("could not expand App shortcuts in keyboard shortcut helper: " + describeWindows(),
-                    clickText("App shortcuts", false, 5_000));
+                    clickText(appShortcutsLabel, false, 5_000));
             SystemClock.sleep(1_500);
 
             Rect helperBounds = null;
@@ -440,7 +457,7 @@ public class SystemUiSurfaceIconsDeviceTest {
             final long end = SystemClock.uptimeMillis() + 10_000;
             while (SystemClock.uptimeMillis() < end) {
                 final Rect winBounds = findSystemUiDialogBounds();
-                final AccessibilityNodeInfo appShortcuts = findNodeByText("App shortcuts", false);
+                final AccessibilityNodeInfo appShortcuts = findNodeByText(appShortcutsLabel, false);
                 if (winBounds != null) {
                     helperBounds = winBounds;
                     final Bitmap shot = mUi.takeScreenshot();
