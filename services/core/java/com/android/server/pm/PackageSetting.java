@@ -473,7 +473,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
         if (isSystemTerminal(this) && !state.hasPackageFlag(initialized)) {
             long flags = state.flagStorage1 | (1L << GosPackageStateFlag.STORAGE_SCOPES_ENABLED);
             return new GosPackageState(flags, state.packageFlagStorage | (1L << initialized),
-                    state.storageScopes, state.contactScopes);
+                    state.storageScopes, state.contactScopes, state.communicationScopes);
         }
         return state;
     }
