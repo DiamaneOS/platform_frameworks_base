@@ -61,9 +61,11 @@ public class ProbeProvider extends ContentProvider {
         }
         if (icon != null && (path.get(0).equals("icon") || path.get(0).equals("icon-slow")
                 || path.get(0).equals("icon-late") || path.get(0).equals("icon-denied"))) {
+            // Only the first open of a key is timed: a load that ran out of time is asked for again later, and that
+            // open must not move the first one's start.
             final java.util.concurrent.atomic.AtomicLongArray timing = TIMINGS.get(path.get(1));
-            if (timing != null) {
-                timing.set(0, SystemClock.uptimeMillis());
+            final boolean timed = timing != null && timing.compareAndSet(0, 0, SystemClock.uptimeMillis());
+            if (timed) {
                 timing.set(2, android.os.Binder.getCallingUid());
                 timing.set(3, android.os.Binder.getCallingPid());
             }
@@ -72,7 +74,7 @@ public class ProbeProvider extends ContentProvider {
             } else if (path.get(0).equals("icon-slow")) {
                 SystemClock.sleep(SLOW_MS);
             }
-            if (timing != null) timing.set(1, SystemClock.uptimeMillis());
+            if (timed) timing.set(1, SystemClock.uptimeMillis());
             try {
                 final File file = File.createTempFile("probe-icon", ".bin", getContext().getCacheDir());
                 try (FileOutputStream out = new FileOutputStream(file)) {
