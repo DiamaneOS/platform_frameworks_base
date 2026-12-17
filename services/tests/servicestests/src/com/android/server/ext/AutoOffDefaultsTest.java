@@ -16,6 +16,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.ext.settings.ExtSettings;
+import android.ext.settings.NfcAutoOffSetting;
 import android.provider.Settings;
 import android.test.mock.MockContentResolver;
 
@@ -61,7 +62,7 @@ public class AutoOffDefaultsTest {
     public void defaultsWhenNeverSet() {
         assertThat(ExtSettings.AUTO_REBOOT_TIMEOUT.get(mContext)).isEqualTo(TWELVE_HOURS);
         assertThat(ExtSettings.BLUETOOTH_AUTO_OFF.get(mContext)).isEqualTo(TEN_MINUTES);
-        assertThat(ExtSettings.NFC_AUTO_OFF.get(mContext)).isEqualTo(0);
+        assertThat(NfcAutoOffSetting.getValue(mContext)).isEqualTo(0);
         assertThat(ExtSettings.WIFI_AUTO_OFF.get(mContext)).isEqualTo(0);
     }
 

@@ -40,7 +40,6 @@ import androidx.test.filters.SmallTest;
 
 import com.android.internal.widget.LockscreenCredential;
 import com.android.server.locksettings.SyntheticPasswordManager.PasswordData;
-import com.android.server.locksettings.SyntheticPasswordManager.SyntheticPassword;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -353,7 +352,7 @@ public class SyntheticPasswordScryptTests extends BaseLockSettingsServiceTests {
     // Tests that a protector whose stored scrypt parameters were tampered with fails verification
     // without running scrypt.
     @Test
-    public void testVerifyCredential_tamperedScryptParams() throws RemoteException {
+    public void testVerifyCredential_tamperedScryptParams() throws Exception {
         final LockscreenCredential password = newPassword("password");
         initSpAndSetCredential(PRIMARY_USER_ID, password);
         final long protectorId = mService.getCurrentLskfBasedProtectorId(PRIMARY_USER_ID);

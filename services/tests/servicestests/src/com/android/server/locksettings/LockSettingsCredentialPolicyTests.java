@@ -59,6 +59,7 @@ import java.time.Duration;
 @Presubmit
 @RunWith(AndroidJUnit4.class)
 public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTests {
+    private static final int DOES_NOT_EXIST_USER_ID = 30;
     private static final String STRONG_PASSWORD = "cabin otter mule zipper frost";
     private static final String OTHER_STRONG_PASSWORD = "walnut-ferry-quilt-ember-plank";
     private static final String LEGACY_RISK_ACCEPTED_KEY =
@@ -166,7 +167,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         mService.setWeakerCredentialRiskAccepted(true, PRIMARY_USER_ID);
         assertTrue(mService.setLockCredential(password, nonePassword(), PRIMARY_USER_ID));
         // As after a restart: the class of the password is no longer in memory.
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertEquals(STRENGTH_UNKNOWN, mService.getCredentialStrength(PRIMARY_USER_ID));
 
         assertTrue(mService.setLockCredential(newPin("123456"), password, PRIMARY_USER_ID));
@@ -298,7 +299,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
                 .isMatched());
 
         // As after a restart: the password was not entered yet.
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         reset(mStrongAuth);
         assertEquals(0, mService.getLearningPeriodRemainingMillis(PRIMARY_USER_ID));
         assertTrue(mLocalService.unlockUserWithToken(handle, TOKEN, PRIMARY_USER_ID));
@@ -446,7 +447,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
 
         // The profile got its random password without an acceptance of its own.
         assertFalse(mService.isWeakerCredentialRiskAccepted(MANAGED_PROFILE_USER_ID));
-        assertTrue(mService.isProfileWithTiedLock(MANAGED_PROFILE_USER_ID));
+        assertTrue(mService.isUseOneLockSettingEnabled(MANAGED_PROFILE_USER_ID));
         assertEquals(CREDENTIAL_TYPE_PASSWORD,
                 mService.getCredentialType(MANAGED_PROFILE_USER_ID));
     }
@@ -530,7 +531,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         final long handle = mLocalService.addEscrowToken(TOKEN, PRIMARY_USER_ID, null);
         assertTrue(mService.verifyCredential(pin, PRIMARY_USER_ID, 0 /* flags */).isMatched());
         // A PIN is told from the stored type, also when it was not entered since a restart.
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
 
         assertTrue(mLocalService.setLockCredentialWithToken(newPattern("123654"), handle, TOKEN,
                 PRIMARY_USER_ID));
@@ -548,7 +549,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
                 .isMatched());
 
         // As after a restart: nothing says that the password is a weaker one.
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertFalse(mLocalService.setLockCredentialWithToken(pin, handle, TOKEN,
                 PRIMARY_USER_ID));
         assertEquals(CREDENTIAL_TYPE_PASSWORD, mService.getCredentialType(PRIMARY_USER_ID));
@@ -637,7 +638,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         assertTrue(mStorage.getBoolean(GENERATED_PIN_KEY, false, PRIMARY_USER_ID));
 
         // As after a restart: strong again once it is entered.
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertEquals(STRENGTH_UNKNOWN, mService.getCredentialStrength(PRIMARY_USER_ID));
         assertTrue(mService.verifyCredential(password, PRIMARY_USER_ID, 0 /* flags */)
                 .isMatched());
@@ -671,7 +672,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         assertEquals(STRENGTH_WEAKER, mService.getCredentialStrength(PRIMARY_USER_ID));
         assertNull(mStorage.getString(GENERATED_PIN_KEY, null, PRIMARY_USER_ID));
 
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertTrue(mService.verifyCredential(typed, PRIMARY_USER_ID, 0 /* flags */).isMatched());
         assertEquals(STRENGTH_WEAKER, mService.getCredentialStrength(PRIMARY_USER_ID));
     }
@@ -1071,7 +1072,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         assertTrue(mService.setLockCredential(password, nonePassword(), PRIMARY_USER_ID));
         assertEquals(STRENGTH_STRONG, mService.getCredentialStrength(PRIMARY_USER_ID));
 
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertEquals(STRENGTH_UNKNOWN, mService.getCredentialStrength(PRIMARY_USER_ID));
 
         assertTrue(mService.verifyCredential(password, PRIMARY_USER_ID, 0 /* flags */)
@@ -1084,7 +1085,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         final LockscreenCredential pin = mService.generateStrongPin(20, PRIMARY_USER_ID);
         assertTrue(mService.setLockCredential(pin, nonePassword(), PRIMARY_USER_ID));
 
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
         assertEquals(STRENGTH_STRONG, mService.getCredentialStrength(PRIMARY_USER_ID));
 
         assertTrue(mService.verifyCredential(pin, PRIMARY_USER_ID, 0 /* flags */).isMatched());
@@ -1144,7 +1145,7 @@ public class LockSettingsCredentialPolicyTests extends BaseLockSettingsServiceTe
         final long handle = mLocalService.addEscrowToken(TOKEN, PRIMARY_USER_ID, null);
         assertTrue(mService.verifyCredential(password, PRIMARY_USER_ID, 0 /* flags */)
                 .isMatched());
-        mService.lockUser(PRIMARY_USER_ID);
+        mLocalService.lockUser(PRIMARY_USER_ID);
 
         assertTrue(mLocalService.unlockUserWithToken(handle, TOKEN, PRIMARY_USER_ID));
         assertEquals(STRENGTH_UNKNOWN, mService.getCredentialStrength(PRIMARY_USER_ID));
