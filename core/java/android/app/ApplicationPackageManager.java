@@ -492,6 +492,7 @@ public class ApplicationPackageManager extends PackageManager {
         if (permissionInfo == null) {
             throw new NameNotFoundException(permName);
         }
+        GmcPackageManager.maybeAdjustPermissionInfo(permissionInfo);
         return permissionInfo;
     }
 
