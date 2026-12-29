@@ -146,7 +146,7 @@ public class LateAndListImagesDeviceTest {
         final Drawable xml = ((android.widget.ImageView) root.findViewById(R.id.vm_src_bitmap_xml)).getDrawable();
         assertNotNull(xml);
         final CountDownLatch told = new CountDownLatch(1);
-        late.whenFilled(told::countDown);
+        late.whenFilled(told, CountDownLatch::countDown);
         late.start();
         assertTrue("the UI was not told the images are filled in", told.await(30, TimeUnit.SECONDS));
         return xml;

@@ -98,4 +98,27 @@ public class OwnerQuotaTest {
         assertEquals(0, quota.available("x", 0));
         assertEquals(4_000, quota.available("new", 100_000));
     }
+
+    @Test
+    public void waitsUntilTheTimeIsThere() {
+        final OwnerQuota quota = new OwnerQuota(4_000, 200);
+        assertEquals(0, quota.waitFor("a", 2_000, 0));
+        quota.spend("a", 3_000, 0);
+        // 1 s is missing, a fifth of a second comes back per second.
+        assertEquals(5_000, quota.waitFor("a", 2_000, 0));
+        assertEquals(1_000, quota.reserve("a", 2_000, 0));
+        assertEquals(10_000, quota.waitFor("a", 2_000, 0));
+        // The last millisecond of the 2 s comes with the next 5 ms of waiting.
+        assertEquals(5, quota.waitFor("a", 2_000, 9_999));
+        assertEquals(0, quota.waitFor("a", 2_000, 10_000));
+        assertEquals(2_000, quota.reserve("a", 2_000, 10_000));
+        // In debt: the debt is waited out too. Never more than the burst is waited for.
+        quota.spend("a", 1_000, 10_000);
+        assertEquals(15_000, quota.waitFor("a", 2_000, 10_000));
+        assertEquals(25_000, quota.waitFor("a", 100_000, 10_000));
+        // No refill: it never comes.
+        final OwnerQuota fixed = new OwnerQuota(100, 0);
+        fixed.spend("a", 50, 0);
+        assertEquals(Long.MAX_VALUE, fixed.waitFor("a", 100, 0));
+    }
 }

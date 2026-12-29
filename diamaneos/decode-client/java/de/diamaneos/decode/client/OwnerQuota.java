@@ -77,6 +77,16 @@ public final class OwnerQuota {
         return granted;
     }
 
+    /** How long until {@code owner} may spend {@code wantMs} (at most the burst) at once, 0 when it may now. */
+    public synchronized long waitFor(String owner, long wantMs, long nowMs) {
+        final long missing = Math.min(wantMs, mBurstMs) - refill(key(owner), nowMs)[0];
+        if (missing <= 0) {
+            return 0;
+        }
+        return mRefillPerSecondMs == 0 ? Long.MAX_VALUE
+                : (missing * 1000 + mRefillPerSecondMs - 1) / mRefillPerSecondMs;
+    }
+
     /**
      * The work that reserved {@code reservedMs} took {@code usedMs}: the difference is given back, or taken as debt
      * down to the floor.

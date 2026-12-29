@@ -328,9 +328,8 @@ public final class AutoFillUI implements AutofillUiPresenter {
                     }
                 }
             });
-            // DiamaneOS: measured again once the service's images are made (AutofillViews.whenFilled).
-            final FillUi shown = mFillUi;
-            mServiceViews.whenFilled(response, () -> {
+            // DiamaneOS: measured again when images of the service are made (AutofillViews.whenFilled).
+            mServiceViews.whenFilled(response, mFillUi, shown -> {
                 if (mFillUi == shown) {
                     shown.onImagesFilled();
                 }

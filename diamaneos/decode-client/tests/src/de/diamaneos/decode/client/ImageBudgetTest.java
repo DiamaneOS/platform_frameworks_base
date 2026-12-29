@@ -138,4 +138,55 @@ public class ImageBudgetTest {
         }
         assertEquals(Admission.REFUSED, budget.admit("over"));
     }
+
+    @Test
+    public void aNextRound_hasTimeOfItsOwn_andAsksAgainOnlyForWhatWasNotMade() {
+        final long[] now = {0};
+        final OwnerPixels pool = new OwnerPixels(1_000);
+        final ImageBudget budget = new ImageBudget(100, 3, 100, () -> now[0], pool, "app");
+        assertEquals(Admission.NEW, budget.admit("made"));
+        assertTrue(budget.charge("made", 40));
+        assertEquals(Admission.NEW, budget.admit("late"));
+        assertTrue(budget.charge("late", 50));
+        budget.refund(50);
+        budget.failed("late");
+        assertEquals(Admission.NEW, budget.admit("big"));
+        assertFalse(budget.charge("big", 61));
+        now[0] = 150;
+        assertTrue(budget.expired());
+
+        budget.nextRound(200);
+        assertEquals(200, budget.remainingMs());
+        assertEquals(200, budget.grantedMs());
+        now[0] = 180;
+        assertEquals(170, budget.remainingMs());
+        assertEquals(30, budget.elapsedMs());
+        // Made: charged still, never again. Refused: refused still. Not made: asked for again, and charged again.
+        assertEquals(Admission.SEEN, budget.admit("made"));
+        assertEquals(Admission.REFUSED, budget.admit("big"));
+        assertFalse(budget.hasFailed("late"));
+        assertEquals(Admission.NEW, budget.admit("late"));
+        assertTrue(budget.charge("late", 50));
+        assertEquals(90, budget.pixels());
+        assertEquals(Admission.SEEN, budget.admit("late"));
+        // The caps are those of all rounds together.
+        assertEquals(3, budget.images());
+        assertEquals(Admission.REFUSED, budget.admit("fourth"));
+        assertFalse(budget.charge("late", 11));
+    }
+
+    @Test
+    public void anImageThatFailsInEveryRound_neverGrowsTheCount() {
+        final ImageBudget budget = new ImageBudget(1_000, 2, 100);
+        for (int round = 0; round < 5; round++) {
+            assertEquals(Admission.NEW, budget.admit("late"));
+            assertTrue(budget.charge("late", 100));
+            budget.refund(100);
+            budget.failed("late");
+            assertTrue(budget.hasFailed("late"));
+            budget.nextRound(1_000);
+        }
+        assertEquals(1, budget.images());
+        assertEquals(0, budget.pixels());
+    }
 }

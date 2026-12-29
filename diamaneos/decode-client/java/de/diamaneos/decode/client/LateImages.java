@@ -36,8 +36,11 @@ import android.util.Log;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * The images of another app's views that the system server shows (an autofill service's dataset picker, fill dialog
@@ -48,10 +51,17 @@ import java.util.List;
  * and keeps the original for the image thread, and {@link #context} gives the context to apply the views with: the
  * placeholders and every bitmap file of the app that is not made yet load as empty drawables that wait. {@link #start}
  * sends the work to an image thread: the URI and data images (each only if the app may read it) and the app's bitmap
- * files the views name are decoded in the VM there, within one budget for the whole set (at most
- * {@link ImageBudget#MAX_IMAGES} images, {@link ImageBudget#MAX_PIXELS} pixels and {@link ImageBudget#TIME_MS}). When
- * it ends, the waiting drawables get their pixels on the showing thread and the views redraw. What could not be made
- * stays empty.
+ * files the views name are decoded in the VM there, at most {@link ImageBudget#MAX_IMAGES} images and
+ * {@link ImageBudget#MAX_PIXELS} pixels for the whole set. When it ends, the waiting drawables get their pixels on the
+ * showing thread and the views redraw.
+ *
+ * <p>The views show without waiting for this, so {@link ImageBudget#TIME_MS} ends the set's turn on the image thread,
+ * not its images: a VM that has to change to another user first, or a slow provider, takes longer than one turn. What
+ * was made in a round fills in, what the time or the service left out keeps waiting and is asked for in another round,
+ * once the app's quota has the time for it, and when the service answers again or late
+ * ({@link VmDecode#addRecoveryListener}). There are at most {@link #MAX_AGAIN} more rounds, and as many again after an
+ * outage. What is missing then stays empty, as does at once what the VM refused, what the app may not read and what is
+ * over the caps.
  *
  * <p>In the system server the app's bitmap files come from its clean copy store first ({@link #setStore}): a file
  * with a maker copy shows at once, without VM work. A file without a copy takes the late path above, and the image
@@ -70,6 +80,18 @@ public final class LateImages {
     // Drawables that wait for their pixels.
     private static final int MAX_WAITING = 256;
 
+    /** Rounds after the first for what was left out, until the service comes back from an outage. */
+    static final int MAX_AGAIN = 3;
+    // The wait before another round when a call failed or was late: its late answer asks sooner.
+    private static final long AGAIN_MS = 2_000;
+    // How a round ended, else the wait before the next one: every image is made or stays empty, or some are missing and
+    // no turn is left, so only the service's return brings another round.
+    private static final long DONE = -1;
+    private static final long NO_TURN = -2;
+    // The sets with images left out, and their turns.
+    private static final RetryTurns<LateImages> sLeftOut = new RetryTurns<>(MAX_AGAIN);
+    private static final AtomicBoolean sListening = new AtomicBoolean();
+
     private final Context mContext;
     private final String mOwner;
     private final int mUserId;
@@ -79,18 +101,26 @@ public final class LateImages {
     private final int mPictureHeight;
     private final AppResourceImages mShownGate;
     private final Resources mPlaceholders = new Placeholders();
+    private final Runnable mNextRound = nextRoundOf(new WeakReference<>(this));
     private final Object mLock = new Object();
     private final List<Icon> mOriginals = new ArrayList<>(); // guarded by mLock
     private final List<RemoteViews> mViews = new ArrayList<>(); // copies for the image thread, guarded by mLock
     private final List<Integer> mResources = new ArrayList<>(); // guarded by mLock
-    private final List<Waiting> mWaiting = new ArrayList<>(); // guarded by mLock
-    private final List<Runnable> mFilledListeners = new ArrayList<>(); // guarded by mLock
+    // Weakly: a drawable nobody shows any more (a closed picker's) needs no image. Guarded by mLock.
+    private final List<WeakReference<Waiting>> mWaiting = new ArrayList<>();
+    private final List<Listener<?>> mFilledListeners = new ArrayList<>(); // guarded by mLock
     private boolean mStarted; // guarded by mLock
-    private boolean mDone; // guarded by mLock
-    private AppResourceImages mWorkerGate; // the image thread's gate, until the fill, guarded by mLock
+    private boolean mRound; // a round is queued, runs or is about to fill in, guarded by mLock
+    private boolean mAsked; // the service came back during the round, guarded by mLock
+    private boolean mReloading; // an XML drawable loads again, on the showing thread, guarded by mLock
+    private boolean mDone; // no round comes any more, guarded by mLock
+    // From the start until the last fill, guarded by mLock: the image thread's gate, which holds the files made, and
+    // the URI and data images made (null: to be asked for, the empty icon: stays empty).
+    private NotificationImageGate mGate;
+    private Icon[] mMade;
     // The URI and data images made, weakly: a later show takes them while the views of an earlier one still hold
     // them, else the cache. Guarded by mLock.
-    private java.lang.ref.WeakReference<Bitmap>[] mMadeRefs;
+    private WeakReference<Bitmap>[] mMadeRefs;
     private boolean[] mMadeAdaptive;
     // Package icons made whole before, by package, user, resource and configuration: a later call takes them without
     // any image work.
@@ -261,148 +291,316 @@ public final class LateImages {
 
     /** Sends the work to an image thread. Once: the views prepared before are the ones it makes the images of. */
     public void start() {
-        final Icon[] originals;
-        final RemoteViews[] views;
-        final int[] resources;
         synchronized (mLock) {
             if (mStarted) {
                 return;
             }
             mStarted = true;
+            if (mOriginals.isEmpty() && mViews.isEmpty() && mResources.isEmpty()) {
+                mDone = true;
+                return;
+            }
+            mMade = new Icon[mOriginals.size()];
+        }
+        round();
+    }
+
+    // Queues a round, unless one is on its way or none is needed any more.
+    private void round() {
+        synchronized (mLock) {
+            if (mDone || mRound) {
+                mAsked = true;
+                return;
+            }
+            mRound = true;
+            mAsked = false;
+        }
+        mShowing.removeCallbacks(mNextRound);
+        final ImageThreads.Task task = ImageThreads.execute(mOwner, () -> {
+            final long again = make();
+            mShowing.post(() -> filled(again));
+        }, () -> {
+            // Gave way to another app's task: what is not made stays empty.
+            mShowing.post(() -> filled(DONE));
+        });
+        if (task == null) {
+            Log.w(TAG, "images of " + mOwner + " not made: too many image tasks waiting");
+            mShowing.post(() -> filled(DONE));
+        }
+    }
+
+    // A wait for the next round does not keep a set nobody shows any more.
+    private static Runnable nextRoundOf(WeakReference<LateImages> set) {
+        return () -> {
+            final LateImages images = set.get();
+            if (images != null) {
+                images.round();
+            }
+        };
+    }
+
+    // The service answers again, or answered late: the sets with images left out ask again, while they have turns.
+    private static void serviceAnswers() {
+        for (LateImages images : sLeftOut.due(VmDecode.wakes())) {
+            images.round();
+        }
+    }
+
+    // One round on an image thread: the URI and data images in the VM, and the app's bitmap files of the views and
+    // drawables ahead, all within one budget, without what earlier rounds made. How it ended: the wait before the next
+    // round, DONE or NO_TURN.
+    private long make() {
+        final Icon[] originals;
+        final RemoteViews[] views;
+        final int[] resources;
+        final Icon[] made;
+        NotificationImageGate gate;
+        synchronized (mLock) {
             originals = mOriginals.toArray(new Icon[0]);
             views = mViews.toArray(new RemoteViews[0]);
             resources = new int[Math.min(mResources.size(), MAX_RESOURCES)];
             for (int i = 0; i < resources.length; i++) {
                 resources[i] = mResources.get(i);
             }
-            mViews.clear();
-            if (originals.length == 0 && views.length == 0 && resources.length == 0) {
-                mDone = true;
-                return;
-            }
+            made = mMade.clone();
+            gate = mGate;
         }
-        final ImageThreads.Task task = ImageThreads.execute(mOwner, () -> {
-            final Icon[] made = make(originals, views, resources);
-            mShowing.post(() -> filled(made));
-        }, () -> {
-            // Gave way to another app's task: the images stay empty.
-            mShowing.post(() -> filled(new Icon[originals.length]));
-        });
-        if (task == null) {
-            Log.w(TAG, "images of " + mOwner + " not made: too many image tasks waiting");
-            mShowing.post(() -> filled(new Icon[originals.length]));
-        }
-    }
-
-    // On an image thread: the URI and data images in the VM, and the app's bitmap files of the views and drawables
-    // ahead, all within one budget.
-    private Icon[] make(Icon[] originals, RemoteViews[] views, int[] resources) {
-        final Icon[] made = new Icon[originals.length];
-        NotificationImageGate gate = null;
+        final int unavailable = VmDecode.unavailableCount();
+        boolean leftOut = false;
         VmIcons.localCacheWrites(true);
         try {
-            gate = NotificationImageGate.forNotification(mContext, mOwner, mUserId, mIconPx, mPictureWidth,
-                    mPictureHeight);
-            final CleanCopies store = sStore;
-            if (store != null) {
-                // This worker may read the maker copies.
-                gate.resourceImages().setStore(store);
+            if (gate == null) {
+                gate = NotificationImageGate.forNotification(mContext, mOwner, mUserId, mIconPx, mPictureWidth,
+                        mPictureHeight);
+                final CleanCopies store = sStore;
+                if (store != null) {
+                    // This worker may read the maker copies.
+                    gate.resourceImages().setStore(store);
+                }
+            } else {
+                gate.nextRound();
             }
             final ApplicationInfo ai = mContext.getPackageManager().getApplicationInfoAsUser(mOwner, 0, mUserId);
             final Context app = gate.packageContext(
                     mContext.createApplicationContext(ai, Context.CONTEXT_RESTRICTED));
             final IUriGrantsManager grants = UriGrantsManager.getService();
             for (int i = 0; i < originals.length; i++) {
+                if (made[i] != null) {
+                    continue;
+                }
                 // The system server could read any URI: only what the app itself may read is opened for it.
-                if (ForeignIcons.uriGranted(originals[i], grants, ai.uid, mOwner, mUserId)) {
-                    made[i] = gate.layoutIcon(originals[i]);
+                if (!ForeignIcons.uriGranted(originals[i], grants, ai.uid, mOwner, mUserId)) {
+                    made[i] = VmIcons.emptyIcon();
+                    continue;
+                }
+                final Icon icon = gate.layoutIcon(originals[i]);
+                if (isImage(icon) || !timeOrServiceFailed(gate, unavailable)) {
+                    made[i] = icon;
+                } else {
+                    leftOut = true;
                 }
             }
+            AppResourceImages.beginTracking();
             for (RemoteViews v : views) {
                 gate.prewarmViews(v, app);
             }
             for (int id : resources) {
                 gate.prewarmDrawable(app, id);
             }
-            synchronized (mLock) {
-                mWorkerGate = gate.resourceImages();
-            }
+            // With the time up, files may not even have been looked at.
+            leftOut |= (views.length > 0 || resources.length > 0) && timeOrServiceFailed(gate, unavailable)
+                    && (AppResourceImages.missed() || gate.budget().expired());
         } catch (Throwable e) {
+            leftOut = false;
             Log.w(TAG, "images of " + mOwner + " not made, they stay empty: " + e);
         } finally {
             VmIcons.localCacheWrites(false);
             if (gate != null) {
                 gate.finish(false);
             }
+            synchronized (mLock) {
+                mGate = gate;
+                mMade = made;
+            }
         }
-        return made;
+        if (!leftOut) {
+            return DONE;
+        }
+        sLeftOut.leftOut(this, VmDecode.wakes(), VmDecode.capacityWakes());
+        if (sListening.compareAndSet(false, true)) {
+            VmDecode.addRecoveryListener(LateImages::serviceAnswers);
+        }
+        if (!sLeftOut.take(this)) {
+            return NO_TURN;
+        }
+        return Math.max(NotificationImageGate.roundWaitMs(mOwner),
+                VmDecode.unavailableCount() != unavailable ? AGAIN_MS : 0);
     }
 
-    // On the showing thread: the waiting drawables get what was made.
-    private void filled(Icon[] made) {
-        final List<Waiting> waiting;
-        final AppResourceImages worker;
+    // True when what was not made in this round may be made in another: its time is up, or a call on this thread
+    // failed for the service since unavailable was read.
+    private static boolean timeOrServiceFailed(NotificationImageGate gate, int unavailable) {
+        return gate.budget().expired() || VmDecode.unavailableCount() != unavailable;
+    }
+
+    // On the showing thread, after a round: the waiting drawables get what was made. After the last one nothing waits
+    // any more.
+    private void filled(long again) {
+        final boolean last;
+        final List<Waiting> waiting = new ArrayList<>();
+        final AppResourceImages files;
+        final Icon[] made;
         synchronized (mLock) {
-            mDone = true;
-            waiting = new ArrayList<>(mWaiting);
-            mWaiting.clear();
-            worker = mWorkerGate;
-            // Nothing made is held once the waiting drawables have it: a later show takes it weakly, else from the
-            // cache.
-            mWorkerGate = null;
-            @SuppressWarnings("unchecked")
-            final java.lang.ref.WeakReference<Bitmap>[] refs = new java.lang.ref.WeakReference[made.length];
-            mMadeAdaptive = new boolean[made.length];
-            for (int i = 0; i < made.length; i++) {
-                if (made[i] != null && (made[i].getType() == Icon.TYPE_BITMAP
-                        || made[i].getType() == Icon.TYPE_ADAPTIVE_BITMAP)) {
-                    refs[i] = new java.lang.ref.WeakReference<>(made[i].getBitmap());
-                    mMadeAdaptive[i] = made[i].getType() == Icon.TYPE_ADAPTIVE_BITMAP;
+            last = again == DONE || (again == NO_TURN && !mAsked && !VmDecode.isDown());
+            mDone = last;
+            files = mGate == null ? null : mGate.resourceImages();
+            made = mMade;
+            for (WeakReference<Waiting> ref : mWaiting) {
+                final Waiting w = ref.get();
+                if (w != null) {
+                    waiting.add(w);
                 }
             }
-            mMadeRefs = refs;
+            mWaiting.clear();
+            if (last) {
+                // Nothing made is held once the waiting drawables have it: a later show takes it weakly, else from
+                // the cache.
+                mGate = null;
+                mMade = null;
+                mViews.clear();
+                keepWeakly(made);
+            }
         }
+        final List<Waiting> missing = new ArrayList<>();
         for (Waiting w : waiting) {
             try {
-                if (w.mXmlId != 0) {
-                    mShownGate.useRound(worker);
-                    try {
-                        w.fill(w.reloaded());
-                    } finally {
-                        mShownGate.useRound(null);
-                    }
-                } else if (w.mKey != null) {
-                    w.fill(worker != null ? worker.madeDrawable(w.mRes, w.mKey)
-                            : AppResourceImages.cachedDrawable(w.mRes, w.mKey));
-                } else {
-                    w.fill(madeIcon(made, w.mIndex));
+                if (!fill(w, made, files)) {
+                    missing.add(w);
                 }
             } catch (RuntimeException e) {
                 Log.w(TAG, "image not filled in, it stays empty: " + e);
             }
         }
-        final List<Runnable> listeners;
+        final List<Listener<?>> listeners;
+        final boolean asked;
         synchronized (mLock) {
+            if (!last) {
+                for (Waiting w : missing) {
+                    mWaiting.add(new WeakReference<>(w));
+                }
+            }
+            mRound = false;
+            asked = mAsked;
             listeners = new ArrayList<>(mFilledListeners);
-            mFilledListeners.clear();
+            if (last) {
+                mFilledListeners.clear();
+            }
         }
-        for (Runnable r : listeners) {
-            Waiters.runSafely(r);
+        for (Listener<?> l : listeners) {
+            Waiters.runSafely(l);
+        }
+        if (last) {
+            sLeftOut.done(this);
+        } else if (again != NO_TURN) {
+            mShowing.postDelayed(mNextRound, again);
+        } else if (asked) {
+            mShowing.postDelayed(mNextRound, NotificationImageGate.roundWaitMs(mOwner));
+        }
+    }
+
+    // Under mLock.
+    private void keepWeakly(Icon[] made) {
+        @SuppressWarnings("unchecked")
+        final WeakReference<Bitmap>[] refs = new WeakReference[made.length];
+        mMadeAdaptive = new boolean[made.length];
+        for (int i = 0; i < made.length; i++) {
+            if (isImage(made[i])) {
+                refs[i] = new WeakReference<>(made[i].getBitmap());
+                mMadeAdaptive[i] = made[i].getType() == Icon.TYPE_ADAPTIVE_BITMAP;
+            }
+        }
+        mMadeRefs = refs;
+    }
+
+    // Gives w what was made for it. False when some of it is missing.
+    private boolean fill(Waiting w, Icon[] made, AppResourceImages files) {
+        if (w.mXmlId != 0) {
+            mShownGate.useRound(files);
+            reloading(true);
+            AppResourceImages.beginTracking();
+            try {
+                w.fill(w.reloaded());
+                return !AppResourceImages.missed();
+            } finally {
+                reloading(false);
+                mShownGate.useRound(null);
+            }
+        }
+        final Drawable image;
+        if (w.mKey == null) {
+            image = madeIcon(made, w.mIndex);
+        } else {
+            image = files != null ? files.madeDrawable(w.mRes, w.mKey)
+                    : AppResourceImages.cachedDrawable(w.mRes, w.mKey);
+        }
+        w.fill(image);
+        return image != null;
+    }
+
+    private void reloading(boolean reloading) {
+        synchronized (mLock) {
+            mReloading = reloading;
         }
     }
 
     /**
-     * Runs {@code listener} on the showing thread once the images are filled in (at once, there, when they are
-     * already): a UI measured before can measure again.
+     * Runs {@code listener} with {@code ui} on the showing thread each time images are filled in (at once, there, when
+     * all are already): a UI measured before can measure again. {@code ui} is held weakly and must not be reachable
+     * from {@code listener}, as images may take long: a UI that is gone is not told.
      */
-    public void whenFilled(Runnable listener) {
+    public <T> void whenFilled(T ui, Consumer<T> listener) {
+        final Listener<T> told = new Listener<>(ui, listener);
         synchronized (mLock) {
             if (!mDone) {
-                mFilledListeners.add(listener);
+                mFilledListeners.removeIf(l -> l.mUi.get() == null);
+                mFilledListeners.add(told);
                 return;
             }
         }
-        mShowing.post(() -> Waiters.runSafely(listener));
+        mShowing.post(() -> Waiters.runSafely(told));
+    }
+
+    private static final class Listener<T> implements Runnable {
+        final WeakReference<T> mUi;
+        private final Consumer<T> mListener;
+
+        Listener(T ui, Consumer<T> listener) {
+            mUi = new WeakReference<>(ui);
+            mListener = listener;
+        }
+
+        @Override
+        public void run() {
+            final T ui = mUi.get();
+            if (ui != null) {
+                mListener.accept(ui);
+            }
+        }
+    }
+
+    // Keeps w until its image is made. False when none is made any more, or past the cap. Under mLock.
+    private boolean waits(Waiting w) {
+        if (mDone) {
+            return false;
+        }
+        if (mWaiting.size() >= MAX_WAITING) {
+            mWaiting.removeIf(ref -> ref.get() == null);
+            if (mWaiting.size() >= MAX_WAITING) {
+                return false;
+            }
+        }
+        mWaiting.add(new WeakReference<>(w));
+        return true;
     }
 
     /**
@@ -411,12 +609,12 @@ public final class LateImages {
      */
     Drawable waitingXml(Resources res, int id, int density, Drawable shown) {
         synchronized (mLock) {
-            if (id == 0 || mDone || mWaiting.size() >= MAX_WAITING) {
+            if (id == 0 || mReloading) {
+                // Loaded again already: the drawable it is loaded for keeps waiting for what is missing.
                 return shown;
             }
-            final Waiting waiting = new Waiting(res, id, density, shown);
-            mWaiting.add(waiting);
-            return waiting;
+            final Waiting waiting = new Waiting(this, res, id, density, shown);
+            return waits(waiting) ? waiting : shown;
         }
     }
 
@@ -443,17 +641,18 @@ public final class LateImages {
 
     private Drawable madeIcon(Icon[] made, int index) {
         final Icon icon = made == null || index >= made.length ? null : made[index];
+        // Pixels from the VM: nothing is decoded here.
+        return isImage(icon) ? icon.loadDrawable(mContext) : null;
+    }
+
+    // True for pixels, false for nothing and for the empty image of what could not be made.
+    private static boolean isImage(Icon icon) {
         if (icon == null
                 || (icon.getType() != Icon.TYPE_BITMAP && icon.getType() != Icon.TYPE_ADAPTIVE_BITMAP)) {
-            return null;
+            return false;
         }
         final Bitmap bitmap = icon.getBitmap();
-        if (bitmap == null || (bitmap.getWidth() <= 1 && bitmap.getHeight() <= 1)) {
-            // The empty image of what could not be made.
-            return null;
-        }
-        // Pixels from the VM: nothing is decoded here.
-        return icon.loadDrawable(mContext);
+        return bitmap != null && (bitmap.getWidth() > 1 || bitmap.getHeight() > 1);
     }
 
     // The drawable a placeholder icon loads as: what was made, or one that waits for it.
@@ -462,28 +661,20 @@ public final class LateImages {
             if (index < 0 || index >= mOriginals.size()) {
                 return AppResourceImages.empty();
             }
-            if (mDone) {
-                final Drawable made = cachedIcon(index);
-                return made != null ? made : AppResourceImages.empty();
+            final Drawable made = mDone ? cachedIcon(index) : madeIcon(mMade, index);
+            if (made != null) {
+                return made;
             }
-            if (mWaiting.size() >= MAX_WAITING) {
-                return AppResourceImages.empty();
-            }
-            final Waiting waiting = new Waiting(index, null, null);
-            mWaiting.add(waiting);
-            return waiting;
+            final Waiting waiting = new Waiting(this, index, null, null);
+            return waits(waiting) ? waiting : AppResourceImages.empty();
         }
     }
 
     /** For the gate: a bitmap file of the app that is not made, as a drawable that waits for it (or empty). */
     Drawable waitingFile(Resources res, String key) {
         synchronized (mLock) {
-            if (key == null || mDone || mWaiting.size() >= MAX_WAITING) {
-                return AppResourceImages.empty();
-            }
-            final Waiting waiting = new Waiting(-1, res, key);
-            mWaiting.add(waiting);
-            return waiting;
+            final Waiting waiting = key == null ? null : new Waiting(this, -1, res, key);
+            return waiting != null && waits(waiting) ? waiting : AppResourceImages.empty();
         }
     }
 
@@ -555,6 +746,8 @@ public final class LateImages {
      * view gave it, and asks its view to lay out again (the image may have a size now).
      */
     private static final class Waiting extends DrawableWrapper {
+        // Whoever shows this drawable keeps the set, and so its next round.
+        private final LateImages mSet;
         final int mIndex;
         final Resources mRes;
         final String mKey;
@@ -570,8 +763,9 @@ public final class LateImages {
         final int mXmlDensity;
         private Resources.Theme mTheme;
 
-        Waiting(int index, Resources res, String key) {
+        Waiting(LateImages set, int index, Resources res, String key) {
             super(null);
+            mSet = set;
             mIndex = index;
             mRes = res;
             mKey = key;
@@ -579,8 +773,9 @@ public final class LateImages {
             mXmlDensity = 0;
         }
 
-        Waiting(Resources res, int xmlId, int density, Drawable shown) {
+        Waiting(LateImages set, Resources res, int xmlId, int density, Drawable shown) {
             super(shown);
+            mSet = set;
             mIndex = -1;
             mRes = res;
             mKey = null;

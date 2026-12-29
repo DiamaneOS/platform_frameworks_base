@@ -28,7 +28,8 @@ import java.util.function.LongSupplier;
  * the VM, inflating XML, walking a layout): every loop of the work asks {@link #remainingMs} and stops at 0. An app
  * cannot starve others with a layout of hundreds of images: anything over the caps becomes empty without asking the
  * VM. Pixels can also count against a pool per app ({@link OwnerPixels}), so many notifications of one app together
- * stay under a cap. Plain Java with the clock passed in, tested on the host. Thread-safe.
+ * stay under a cap. Images nobody waits for may take several rounds ({@link #nextRound}): each has a time of its own,
+ * the caps hold for all of them together. Plain Java with the clock passed in, tested on the host. Thread-safe.
  */
 public final class ImageBudget {
     /** Wall-clock time the image work of one notification may take. */
@@ -45,7 +46,7 @@ public final class ImageBudget {
     public enum Admission {
         /** A new image within the cap: {@link #charge} the pixels it can have, then make it. */
         NEW,
-        /** This image was admitted before: already charged. */
+        /** This image was admitted before in this round, or made in an earlier one: already charged. */
         SEEN,
         /** Over a cap: show it empty, do not ask the VM. */
         REFUSED,
@@ -53,19 +54,22 @@ public final class ImageBudget {
 
     private final int mMaxImages;
     private final long mMaxPixels;
-    private final long mGrantedMs;
-    private final long mStart;
     private final LongSupplier mClock;
     private final OwnerPixels mPool;
     private final String mOwner;
+    private long mGrantedMs; // this round's, guarded by this
+    private long mStart; // of this round, guarded by this
     private long mPixels; // guarded by this
     private int mRefused; // guarded by this
     private int mVmCalls; // guarded by this
     private boolean mReleased; // guarded by this
     // Images by key: true when admitted and charged or waiting for its charge, false when refused.
     private final Map<String, Boolean> mImages = new HashMap<>(); // guarded by this
-    // Images that could not be made in this budget: not asked for again.
+    // Images that could not be made in this round: not asked for again in it.
     private final Set<String> mFailed = new HashSet<>(); // guarded by this
+    // Images that could not be made in an earlier round and were not asked for since: admitted still, their pixels
+    // given back. Guarded by this.
+    private final Set<String> mAgain = new HashSet<>();
 
     public ImageBudget() {
         this(TIME_MS, MAX_IMAGES, MAX_PIXELS);
@@ -90,8 +94,19 @@ public final class ImageBudget {
         mOwner = owner == null ? "" : owner;
     }
 
+    /**
+     * Goes on with the same images for {@code timeMs} from now. What was made or refused stays so, what could not be
+     * made may be asked for again and is charged again, and the number of images and pixels stays under the same caps.
+     */
+    public synchronized void nextRound(long timeMs) {
+        mGrantedMs = Math.max(0, timeMs);
+        mStart = mClock.getAsLong();
+        mAgain.addAll(mFailed);
+        mFailed.clear();
+    }
+
     /** Time left, 0 when the time is up. It falls with the clock, not only while waiting for the VM. */
-    public long remainingMs() {
+    public synchronized long remainingMs() {
         return Math.max(0, mStart + mGrantedMs - mClock.getAsLong());
     }
 
@@ -100,13 +115,13 @@ public final class ImageBudget {
         return remainingMs() <= 0;
     }
 
-    /** The time this budget was given (what was reserved of the app's quota). */
-    public long grantedMs() {
+    /** The time this round was given (what was reserved of the app's quota). */
+    public synchronized long grantedMs() {
         return mGrantedMs;
     }
 
-    /** Time since the budget was made. */
-    public long elapsedMs() {
+    /** Time since this round began. */
+    public synchronized long elapsedMs() {
         return Math.max(0, mClock.getAsLong() - mStart);
     }
 
@@ -119,6 +134,9 @@ public final class ImageBudget {
     public synchronized Admission admit(String key) {
         final Boolean known = mImages.get(key);
         if (known != null) {
+            if (known && mAgain.remove(key)) {
+                return Admission.NEW;
+            }
             return known ? Admission.SEEN : Admission.REFUSED;
         }
         if (mImages.size() >= mMaxImages) {
@@ -185,12 +203,12 @@ public final class ImageBudget {
         return mReleased;
     }
 
-    /** Marks an image that could not be made: it is not asked for again in this budget. */
+    /** Marks an image that could not be made: it is not asked for again in this round. */
     public synchronized void failed(String key) {
         mFailed.add(key);
     }
 
-    /** True for an image that could not be made earlier in this budget. */
+    /** True for an image that could not be made earlier in this round. */
     public synchronized boolean hasFailed(String key) {
         return mFailed.contains(key);
     }

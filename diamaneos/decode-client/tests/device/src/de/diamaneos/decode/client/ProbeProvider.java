@@ -42,6 +42,8 @@ public class ProbeProvider extends ContentProvider {
     public static final AtomicInteger OPENS = new AtomicInteger();
     public static final Map<String, java.util.concurrent.atomic.AtomicLongArray> TIMINGS = new ConcurrentHashMap<>();
     public static final Map<String, byte[]> ICONS = new ConcurrentHashMap<>();
+    /** How often each icon was opened. */
+    public static final Map<String, Integer> ICON_OPENS = new ConcurrentHashMap<>();
     public static final Map<String, Integer> ORIENTATIONS = new ConcurrentHashMap<>();
     public static final long SLOW_MS = 1_000;
     public static final long LATE_MS = com.android.internal.diamaneos.cleancopies.VmIconLoads.LOAD_MS + 1_000;
@@ -61,6 +63,7 @@ public class ProbeProvider extends ContentProvider {
         }
         if (icon != null && (path.get(0).equals("icon") || path.get(0).equals("icon-slow")
                 || path.get(0).equals("icon-late") || path.get(0).equals("icon-denied"))) {
+            ICON_OPENS.merge(path.get(1), 1, Integer::sum);
             // Only the first open of a key is timed: a load that ran out of time is asked for again later, and that
             // open must not move the first one's start.
             final java.util.concurrent.atomic.AtomicLongArray timing = TIMINGS.get(path.get(1));

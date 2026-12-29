@@ -99,6 +99,16 @@ public final class RetryTurns<K> {
         return due;
     }
 
+    /** {@code key} asks again on its own, with no recovery run: true, and a turn counted, while it has turns left. */
+    public synchronized boolean take(K key) {
+        final Demand state = mWaiting.get(key);
+        if (state == null || state.turns >= mMax) {
+            return false;
+        }
+        state.turns++;
+        return true;
+    }
+
     /** Turns {@code key} took since the last genuine change, or -1 when it is not waiting. */
     public synchronized int turns(K key) {
         final Demand state = mWaiting.get(key);

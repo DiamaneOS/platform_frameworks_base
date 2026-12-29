@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * The autofill UI of the system server (its dataset picker and fill dialog) shows an autofill service's views. Their
@@ -72,13 +73,14 @@ public final class AutofillViews {
     }
 
     /**
-     * Runs {@code listener} on the showing thread once the images of {@code response} are filled in, so a UI measured
-     * before can measure again. Nothing when the response has no images being made.
+     * Runs {@code listener} with {@code ui} on the showing thread each time images of {@code response} are filled in,
+     * so a UI measured before can measure again ({@link LateImages#whenFilled}: {@code listener} must not hold the UI
+     * or the response). Nothing when the response has no images being made.
      */
-    public void whenFilled(FillResponse response, Runnable listener) {
+    public <T> void whenFilled(FillResponse response, T ui, Consumer<T> listener) {
         final LateImages images = mLateImages.get(response);
         if (images != null) {
-            images.whenFilled(listener);
+            images.whenFilled(ui, listener);
         }
     }
 

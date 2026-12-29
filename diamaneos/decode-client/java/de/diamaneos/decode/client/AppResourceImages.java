@@ -494,6 +494,7 @@ public final class AppResourceImages implements ImageFileGate {
         }
         if (budget.expired()) {
             // The time is up: not even the file is read.
+            budget.failed(roundKey);
             return missing();
         }
         byte[] bytes;

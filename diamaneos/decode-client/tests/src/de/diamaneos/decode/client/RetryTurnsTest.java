@@ -17,6 +17,7 @@
 package de.diamaneos.decode.client;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -101,5 +102,22 @@ public class RetryTurnsTest {
         assertTrue(turns.due(2).isEmpty());
         lanes.completed("blocked", 800);
         assertEquals(Collections.singletonList("blocked"), turns.due(2));
+    }
+
+    @Test
+    public void askingOnItsOwn_countsTheSameTurns() {
+        final RetryTurns<String> turns = new RetryTurns<>(3);
+        assertFalse(turns.take("set"));
+        turns.leftOut("set", 0);
+        assertTrue(turns.take("set"));
+        assertEquals(Collections.singletonList("set"), turns.due(0));
+        assertTrue(turns.take("set"));
+        assertFalse(turns.take("set"));
+        assertTrue(turns.due(0).isEmpty());
+        // An outage ended: its turns start over.
+        assertEquals(Collections.singletonList("set"), turns.due(1));
+        assertTrue(turns.take("set"));
+        turns.done("set");
+        assertFalse(turns.take("set"));
     }
 }

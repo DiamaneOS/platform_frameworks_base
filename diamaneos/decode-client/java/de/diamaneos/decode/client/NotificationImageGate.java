@@ -207,6 +207,24 @@ public final class NotificationImageGate {
         }
     }
 
+    /**
+     * Goes on with the same images on an image thread, for images nobody waits for ({@link LateImages}): time of its
+     * own is taken off the app's quota, what was made stays, and what could not be made may be asked for again. The
+     * caps hold for all rounds together. Call {@link #finish} after it.
+     */
+    void nextRound() {
+        mBudget.nextRound(sQuota.reserve(mOwner, ImageBudget.TIME_MS, SystemClock.uptimeMillis()));
+        mFinished = false;
+        // The same layouts and drawables are looked at again.
+        mPrewarmDrawables = 0;
+        mPrewarmLayouts = 0;
+    }
+
+    /** How long until the app's quota has the time of a whole round again, 0 when it has it now. */
+    static long roundWaitMs(String owner) {
+        return sQuota.waitFor(owner, ImageBudget.TIME_MS, SystemClock.uptimeMillis());
+    }
+
     /** Where the image work of a notification runs. */
     public enum Lane {
         /** No app image at all: no image thread needed. */
@@ -1149,7 +1167,9 @@ public final class NotificationImageGate {
         }
         final String box = mPictureWidth + "x" + mPictureHeight;
         final String cacheKey = VmIcons.cacheKey(icon, user, mOwner, box);
-        final String key = cacheKey != null ? cacheKey : "icon:" + System.identityHashCode(icon);
+        // Counted by its stable key: a later round may ask for a URI in another time window of the cache.
+        final String key = cacheKey != null ? VmIcons.stableKey(cacheKey)
+                : "icon:" + System.identityHashCode(icon);
         // An image already made is used on any thread and with no time left, counted against the layout's caps.
         final Icon cached = VmIcons.cachedSafeIcon(icon, user, mOwner, mPictureWidth, mPictureHeight);
         if (cached != null) {
