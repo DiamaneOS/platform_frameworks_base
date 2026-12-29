@@ -1138,6 +1138,7 @@ android_library {
         "mockito",
         "mockito-target-extended-minus-junit4",
         "setupcompat",
+        "tallytokens",
         "truth",
         "view_capture",
     ] + systemui_tests_common_static_libs,

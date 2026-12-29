@@ -27,6 +27,7 @@ import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.connectivity.ui.mobileContextProvider
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.airplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.FakeMobileIconInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileViewLogger
@@ -76,6 +77,8 @@ class ModernShadeCarrierGroupMobileViewTest : SysuiTestCase() {
                 interactor,
                 kosmos.airplaneModeInteractor,
                 constants,
+                kosmos.mobileContextProvider,
+                context,
                 testScope.backgroundScope,
             )
         viewModel =

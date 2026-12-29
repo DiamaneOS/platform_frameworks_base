@@ -103,6 +103,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.clearInvocations
@@ -2127,6 +2128,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
                 on { notification } doReturn mNotification
                 on { packageName } doReturn mPackageName
                 on { user } doReturn userHandle
+                on { normalizedUserId } doReturn userHandle.identifier
             }
         val notificationEntry =
             mock<NotificationEntry> { on { this.sbn } doReturn statusBarNotification }
@@ -2170,8 +2172,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun packageFallback_withFlagOff_takesTheDialogsInstallation() {
+    fun packageFallback_takesTheDialogsInstallation() {
         val work = UserHandle.of(10)
         val pm = mock<PackageManager>()
         val icon = mock<Drawable>()

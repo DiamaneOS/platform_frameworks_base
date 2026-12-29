@@ -70,7 +70,7 @@ class ActionExecutorDeleteTest : SysuiTestCase() {
 
     @Before
     fun setUp() {
-        userRepository = FakeUserRepository(UserIconProvider(context, userManager, mainDispatcher))
+        userRepository = FakeUserRepository(context, UserIconProvider(context, userManager, mainDispatcher))
     }
 
     @Test
@@ -162,6 +162,7 @@ class ActionExecutorDeleteTest : SysuiTestCase() {
             clipboardManagerService,
             testScope,
             dagger.Lazy { mock<com.android.systemui.screenshot.ui.ScreenshotSnackbarDialogs>() },
+            mainDispatcher,
             window,
             viewProxy,
             onDismiss,
