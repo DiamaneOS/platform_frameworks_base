@@ -18,14 +18,19 @@ package de.diamaneos.decode.client;
 
 import android.Manifest;
 import android.app.UiAutomation;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 final class DeviceShell {
     private DeviceShell() {}
@@ -41,12 +46,22 @@ final class DeviceShell {
         }
     }
 
-    /** Sends a broadcast with the shell's MODIFY_AUDIO_ROUTING, for SystemUI's media output receiver. */
-    static void sendBroadcastWithAudioRouting(Context context, Intent intent) {
+    /**
+     * Sends a broadcast with the shell's MODIFY_AUDIO_ROUTING, for SystemUI's media output receiver. The system checks
+     * the sender at the delivery, after sendBroadcast returned, so the permission stays until the receivers are done.
+     */
+    static void sendBroadcastWithAudioRouting(Context context, Intent intent) throws InterruptedException {
         final UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         ui.adoptShellPermissionIdentity(Manifest.permission.MODIFY_AUDIO_ROUTING);
         try {
-            context.sendBroadcast(intent);
+            final CountDownLatch done = new CountDownLatch(1);
+            context.sendOrderedBroadcast(intent, null, new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context receiverContext, Intent result) {
+                    done.countDown();
+                }
+            }, new Handler(Looper.getMainLooper()), 0, null, null);
+            if (!done.await(10, TimeUnit.SECONDS)) throw new AssertionError("The broadcast was not delivered in 10 s");
         } finally {
             ui.dropShellPermissionIdentity();
         }
