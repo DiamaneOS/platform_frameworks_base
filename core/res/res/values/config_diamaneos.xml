@@ -45,4 +45,10 @@
          and the preview judders, raises it. -->
     <integer name="config_cameraPreviewMinRefreshRate">30</integer>
     <java-symbol type="integer" name="config_cameraPreviewMinRefreshRate" />
+
+    <!-- Whether KeyMint can request attestation keys only after the device's names (brand, model
+         and so on) were stored in it, by the vendor service rkpnames. Attestation key
+         provisioning is then off until the user turns it on in Settings, which stores them. -->
+    <bool name="config_remoteKeyProvisioningNeedsNames">false</bool>
+    <java-symbol type="bool" name="config_remoteKeyProvisioningNeedsNames" />
 </resources>
