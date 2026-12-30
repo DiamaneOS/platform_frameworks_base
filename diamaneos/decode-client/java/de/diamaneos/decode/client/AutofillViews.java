@@ -21,6 +21,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.service.autofill.Dataset;
 import android.service.autofill.FillResponse;
+import android.system.SystemCleaner;
 import android.util.Log;
 import android.view.autofill.AutofillId;
 import android.widget.RemoteViews;
@@ -68,6 +69,9 @@ public final class AutofillViews {
             }
             images.start();
             mLateImages.put(response, images);
+            // The map lets go of its entry only when it is used again, which may be much later: the images made end
+            // with the response.
+            SystemCleaner.cleaner().register(response, images::ended);
         }
         return images.context(caller);
     }

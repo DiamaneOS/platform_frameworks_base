@@ -63,6 +63,10 @@ import java.util.function.Consumer;
  * outage. What is missing then stays empty, as does at once what the VM refused, what the app may not read and what is
  * over the caps.
  *
+ * <p>A finished set keeps what was made as long as somebody holds the set, so that a UI opened again shows it at once.
+ * All sets together keep {@link #MAX_KEPT_PIXELS}: past that, the ones shown longest ago let go, and a UI opened again
+ * shows their images only while an earlier one still has them.
+ *
  * <p>In the system server the app's bitmap files come from its clean copy store first ({@link #setStore}): a file
  * with a maker copy shows at once, without VM work. A file without a copy takes the late path above, and the image
  * made there stays with the presentation. URI and data images always take the late path.
@@ -91,6 +95,9 @@ public final class LateImages {
     // The sets with images left out, and their turns.
     private static final RetryTurns<LateImages> sLeftOut = new RetryTurns<>(MAX_AGAIN);
     private static final AtomicBoolean sListening = new AtomicBoolean();
+    /** Pixels all finished sets together keep for a UI opened again (16 MB in ARGB): as many as one set may have. */
+    static final long MAX_KEPT_PIXELS = ImageBudget.MAX_PIXELS;
+    private static final KeptSets<LateImages> sKept = new KeptSets<>(MAX_KEPT_PIXELS);
 
     private final Context mContext;
     private final String mOwner;
@@ -114,12 +121,14 @@ public final class LateImages {
     private boolean mAsked; // the service came back during the round, guarded by mLock
     private boolean mReloading; // an XML drawable loads again, on the showing thread, guarded by mLock
     private boolean mDone; // no round comes any more, guarded by mLock
-    // From the start until the last fill, guarded by mLock: the image thread's gate, which holds the files made, and
-    // the URI and data images made (null: to be asked for, the empty icon: stays empty).
+    private boolean mEnded; // nobody opens a UI with these images any more, guarded by mLock
+    // From the start until the last fill, guarded by mLock: the image thread's gate, which holds the files made.
     private NotificationImageGate mGate;
+    // The URI and data images made (null: to be asked for, the empty icon: stays empty). After the last fill for a
+    // later show, until the set lets go (then null, as the files mShownGate has). Guarded by mLock.
     private Icon[] mMade;
-    // The URI and data images made, weakly: a later show takes them while the views of an earlier one still hold
-    // them, else the cache. Guarded by mLock.
+    // The URI and data images made, weakly: once the set let go, a later show takes them while the views of an earlier
+    // one still hold them, else the cache. Guarded by mLock.
     private WeakReference<Bitmap>[] mMadeRefs;
     private boolean[] mMadeAdaptive;
     // Package icons made whole before, by package, user, resource and configuration: a later call takes them without
@@ -218,6 +227,7 @@ public final class LateImages {
      * {@link NoImageViews#context}. Throws when it cannot be made.
      */
     public Context context(Context caller) {
+        sKept.shown(this);
         return new NoImageViews.Starts(VmImageContext.wrap(caller, mShownGate), caller);
     }
 
@@ -450,11 +460,15 @@ public final class LateImages {
         final List<Waiting> waiting = new ArrayList<>();
         final AppResourceImages files;
         final Icon[] made;
+        final boolean keeps;
+        final long pixels;
         synchronized (mLock) {
             last = again == DONE || (again == NO_TURN && !mAsked && !VmDecode.isDown());
             mDone = last;
             files = mGate == null ? null : mGate.resourceImages();
+            pixels = mGate == null ? 0 : mGate.budget().pixels();
             made = mMade;
+            keeps = last && !mEnded;
             for (WeakReference<Waiting> ref : mWaiting) {
                 final Waiting w = ref.get();
                 if (w != null) {
@@ -463,12 +477,12 @@ public final class LateImages {
             }
             mWaiting.clear();
             if (last) {
-                // Nothing made is held once the waiting drawables have it: a later show takes it weakly, else from
-                // the cache.
                 mGate = null;
-                mMade = null;
                 mViews.clear();
                 keepWeakly(made);
+                if (!keeps) {
+                    mMade = null;
+                }
             }
         }
         final List<Waiting> missing = new ArrayList<>();
@@ -479,6 +493,21 @@ public final class LateImages {
                 }
             } catch (RuntimeException e) {
                 Log.w(TAG, "image not filled in, it stays empty: " + e);
+            }
+        }
+        if (keeps) {
+            // A later show finds the files here. The URI and data images are in mMade.
+            mShownGate.useRound(files);
+            for (LateImages old : sKept.keep(this, pixels)) {
+                old.letGo();
+            }
+            final boolean ended;
+            synchronized (mLock) {
+                ended = mEnded;
+            }
+            if (ended) {
+                // Meanwhile.
+                ended();
             }
         }
         final List<Listener<?>> listeners;
@@ -506,6 +535,26 @@ public final class LateImages {
         } else if (asked) {
             mShowing.postDelayed(mNextRound, NotificationImageGate.roundWaitMs(mOwner));
         }
+    }
+
+    // Past the pixels all sets may keep: the images are held by the views that show them only.
+    private void letGo() {
+        synchronized (mLock) {
+            if (!mDone) {
+                return;
+            }
+            mMade = null;
+        }
+        mShownGate.useRound(null);
+    }
+
+    /** Nobody opens a UI with these images any more: what was made is not kept, whoever still holds this. */
+    void ended() {
+        synchronized (mLock) {
+            mEnded = true;
+        }
+        sKept.remove(this);
+        letGo();
     }
 
     // Under mLock.
@@ -618,8 +667,12 @@ public final class LateImages {
         }
     }
 
-    // A URI or data image of the views made before, from the cache (a show after the fill), as a drawable, or null.
+    // A URI or data image of the views made before (a show after the last fill), as a drawable, or null.
     private Drawable cachedIcon(int index) {
+        final Drawable made = madeIcon(mMade, index);
+        if (made != null) {
+            return made;
+        }
         final Bitmap kept = mMadeRefs == null || index >= mMadeRefs.length || mMadeRefs[index] == null
                 ? null : mMadeRefs[index].get();
         if (kept != null && (kept.getWidth() > 1 || kept.getHeight() > 1)) {

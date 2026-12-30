@@ -65,8 +65,8 @@ java_library {
 // The reply checks, the nine-patch chunk reader, the decode plan, the image caps, the per-app
 // quota and pixel pool, the calls in flight per owner, the retry waits, the runs after late and "no room now" answers,
 // the wallpaper box, the open and pump threads, the stuck calls, the health probes, the askers waiting for images,
-// the decode gate's callers, the clean copy maker's queue, the turns of what waits for images and the recovery
-// watch's waits are plain Java, tested on the host.
+// the decode gate's callers, the clean copy maker's queue, the turns of what waits for images, the sets that keep
+// theirs and the recovery watch's waits are plain Java, tested on the host.
 java_test_host {
     name: "diamaneos-decode-client-tests",
     srcs: [
@@ -79,6 +79,7 @@ java_test_host {
         "java/de/diamaneos/decode/client/HealthProbes.java",
         "java/de/diamaneos/decode/client/ImageBudget.java",
         "java/de/diamaneos/decode/client/ImagePlan.java",
+        "java/de/diamaneos/decode/client/KeptSets.java",
         "java/de/diamaneos/decode/client/LateRuns.java",
         "java/de/diamaneos/decode/client/MakeQueue.java",
         "java/de/diamaneos/decode/client/CopyPackages.java",
