@@ -36,6 +36,9 @@ import android.widget.RemoteViews;
 
 import de.diamaneos.decode.client.tests.R;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * An autofill service for the phone checks: its dataset row and its save dialog show the image of
  * {@link UserImageProvider} by an explicitly qualified URI of the service user, so the colour and URI filter both identify that user.
@@ -45,14 +48,18 @@ public class ProofAutofillService extends AutofillService {
     public void onFillRequest(FillRequest request, CancellationSignal cancellationSignal, FillCallback callback) {
         final AssistStructure structure =
                 request.getFillContexts().get(request.getFillContexts().size() - 1).getStructure();
-        final AutofillId field = firstEditText(structure);
-        if (field == null) {
+        final List<AutofillId> fields = editTexts(structure);
+        if (fields.isEmpty()) {
             callback.onSuccess(null);
             return;
         }
-        final Dataset dataset = new Dataset.Builder(row("dataset of user " + Process.myUserHandle().getIdentifier()))
-                .setValue(field, AutofillValue.forText("proof-user"))
-                .build();
+        final AutofillId field = fields.get(0);
+        final Dataset.Builder values =
+                new Dataset.Builder(row("dataset of user " + Process.myUserHandle().getIdentifier()));
+        for (AutofillId id : fields) {
+            values.setValue(id, AutofillValue.forText("proof-user"));
+        }
+        final Dataset dataset = values.build();
         final SaveInfo save = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, new AutofillId[] {field})
                 .setCustomDescription(new CustomDescription.Builder(row("save for user "
                         + Process.myUserHandle().getIdentifier())).build())
@@ -73,26 +80,20 @@ public class ProofAutofillService extends AutofillService {
         return views;
     }
 
-    private static AutofillId firstEditText(AssistStructure structure) {
+    private static List<AutofillId> editTexts(AssistStructure structure) {
+        final List<AutofillId> ids = new ArrayList<>();
         for (int i = 0; i < structure.getWindowNodeCount(); i++) {
-            final AutofillId id = firstEditText(structure.getWindowNodeAt(i).getRootViewNode());
-            if (id != null) {
-                return id;
-            }
+            addEditTexts(structure.getWindowNodeAt(i).getRootViewNode(), ids);
         }
-        return null;
+        return ids;
     }
 
-    private static AutofillId firstEditText(AssistStructure.ViewNode node) {
+    private static void addEditTexts(AssistStructure.ViewNode node, List<AutofillId> ids) {
         if (EditText.class.getName().equals(node.getClassName())) {
-            return node.getAutofillId();
+            ids.add(node.getAutofillId());
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            final AutofillId id = firstEditText(node.getChildAt(i));
-            if (id != null) {
-                return id;
-            }
+            addEditTexts(node.getChildAt(i), ids);
         }
-        return null;
     }
 }

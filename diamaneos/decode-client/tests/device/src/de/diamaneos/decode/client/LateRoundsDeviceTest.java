@@ -215,6 +215,33 @@ public class LateRoundsDeviceTest {
         Reference.reachabilityFence(ui);
     }
 
+    // The image view of views in a UI opened now.
+    private ImageView opened(RemoteViews views, Context context) {
+        return onMain(() -> views.apply(context, new FrameLayout(mContext)).findViewById(R.id.vm_image));
+    }
+
+    @Test
+    public void anImageMadeAlready_showsAtOnceInAUiOpenedAgain() throws Exception {
+        // As a form does whose user goes to another field and back: the same views, applied again.
+        final int yellow = 0xffffff00 | mRun;
+        final RemoteViews views = viewsOf("icon", "again" + mRun, png(yellow));
+        final LateImages late = new LateImages(mContext, mPackage, mContext.getUserId(), mMain);
+        assertTrue(late.prepareInPlace(views));
+        final Context context = late.context(mContext);
+        final ImageView first = opened(views, context);
+        late.start();
+        final Bitmap made = filledWithin(onMain(first::getDrawable), LATER_ROUNDS_MS);
+        assertNotNull("never made", made);
+
+        final Drawable again = onMain(opened(views, context)::getDrawable);
+        final Bitmap atOnce = onMain(() -> shown(again));
+        assertNotNull("made and still shown, yet missing in the UI opened again", atOnce);
+        assertEquals(yellow, atOnce.getPixel(4, 4));
+        assertEquals("another size than the first time", onMain(first.getDrawable()::getIntrinsicWidth),
+                onMain(again::getIntrinsicWidth));
+        Reference.reachabilityFence(made);
+    }
+
     @Test
     public void anOutage_fillsInOnceTheServiceIsBack_andKeepsNothingNobodyShows() throws Exception {
         assumeTrue("needs a debuggable build", "1".equals(shell("getprop ro.debuggable").trim()));

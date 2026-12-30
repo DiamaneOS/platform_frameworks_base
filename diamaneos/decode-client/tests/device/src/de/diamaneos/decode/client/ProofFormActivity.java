@@ -25,7 +25,8 @@ import android.widget.LinearLayout;
 
 /**
  * A form for the phone checks of the autofill images: its field asks for autofill at once. With the extra
- * {@code save} it fills the field in and finishes, so the service's save dialog shows.
+ * {@code save} it fills the field in and finishes, so the service's save dialog shows. With the extra {@code two} it
+ * has a second field, far enough below for the picker of the first.
  */
 public class ProofFormActivity extends Activity {
     @Override
@@ -39,6 +40,16 @@ public class ProofFormActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(48, 400, 48, 48);
         layout.addView(field, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        if (getIntent().getBooleanExtra("two", false)) {
+            final EditText second = new EditText(this);
+            second.setHint("e-mail");
+            second.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);
+            second.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+            final LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            below.topMargin = 600;
+            layout.addView(second, below);
+        }
         setContentView(layout);
         field.requestFocus();
         field.postDelayed(() -> getSystemService(AutofillManager.class).requestAutofill(field), 500);

@@ -720,6 +720,13 @@ public final class LateImages {
             super((ClassLoader) null);
         }
 
+        // Icon sizes a bitmap it gets here with these. Without them an image that is made already throws, and the UI
+        // leaves the whole row out.
+        @Override
+        public DisplayMetrics getDisplayMetrics() {
+            return mContext.getResources().getDisplayMetrics();
+        }
+
         @Override
         public Drawable getDrawable(int id) {
             return placeholder(id - 1);
