@@ -325,6 +325,11 @@ public final class LateImages {
                 mAsked = true;
                 return;
             }
+            mWaiting.removeIf(ref -> ref.get() == null);
+            if (mEnded && mWaiting.isEmpty()) {
+                // Nobody shows these images, and nobody will.
+                return;
+            }
             mRound = true;
             mAsked = false;
         }
@@ -352,10 +357,14 @@ public final class LateImages {
         };
     }
 
-    // The service answers again, or answered late: the sets with images left out ask again, while they have turns.
+    // The service answers again, or answered late: the sets with images left out ask again, while they have turns. Not
+    // before the app's quota has the time of a round: with none the turn would make nothing.
     private static void serviceAnswers() {
         for (LateImages images : sLeftOut.due(VmDecode.wakes())) {
-            images.round();
+            synchronized (images.mLock) {
+                images.mAsked = true;
+            }
+            images.mShowing.postDelayed(images.mNextRound, NotificationImageGate.roundWaitMs(images.mOwner));
         }
     }
 

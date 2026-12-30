@@ -281,6 +281,79 @@ public class LateRoundsDeviceTest {
         Reference.reachabilityFence(autofill);
     }
 
+    // Waits until the app's quota has the time of a whole round.
+    private void waitForTheQuota() {
+        final long end = SystemClock.uptimeMillis() + LATER_ROUNDS_MS;
+        while (NotificationImageGate.roundWaitMs(mPackage) > 0) {
+            assertTrue("the quota never came back", SystemClock.uptimeMillis() < end);
+            SystemClock.sleep(200);
+        }
+    }
+
+    @Test
+    public void aSetWhoseResponseEnded_takesNoMoreRounds() throws Exception {
+        // Two slow images: a round makes one of them at most. No drawable waits for them.
+        waitForTheQuota();
+        final RemoteViews first = viewsOf("icon-slow", "gone1" + mRun, png(0xff404040 | mRun));
+        final RemoteViews second = viewsOf("icon-slow", "gone2" + mRun, png(0xff505050 | mRun));
+        final LateImages late = new LateImages(mContext, mPackage, mContext.getUserId(), mMain);
+        assertTrue(late.prepareInPlace(first));
+        assertTrue(late.prepareInPlace(second));
+        final AtomicInteger told = new AtomicInteger();
+        final Object ui = new Object();
+        late.whenFilled(ui, u -> {
+            told.incrementAndGet();
+            late.ended();
+        });
+        late.start();
+        final long end = SystemClock.uptimeMillis() + 20_000;
+        while (told.get() == 0 && SystemClock.uptimeMillis() < end) {
+            SystemClock.sleep(50);
+        }
+        assertEquals("no first round", 1, told.get());
+        final Integer opens = ProbeProvider.ICON_OPENS.get("gone2" + mRun);
+        SystemClock.sleep(NotificationImageGate.roundWaitMs(mPackage) + 6_000);
+        assertEquals("another round for nobody", 1, told.get());
+        assertEquals("opened again for nobody", opens, ProbeProvider.ICON_OPENS.get("gone2" + mRun));
+        Reference.reachabilityFence(ui);
+        Reference.reachabilityFence(late);
+    }
+
+    @Test
+    public void theServiceIsBack_noRoundBeforeTheQuotaHasTheTime() throws Exception {
+        assumeTrue("needs a debuggable build", "1".equals(shell("getprop ro.debuggable").trim()));
+        waitForTheQuota();
+        final long until = System.currentTimeMillis() / 1000 + HOLD_S;
+        shell("setprop " + DOWN_UNTIL + " " + until);
+        final int violet = 0xff800080 | (mRun << 8 & 0xff00);
+        final RemoteViews views = viewsOf("icon", "quota" + mRun, png(violet));
+        final LateImages late = new LateImages(mContext, mPackage, mContext.getUserId(), mMain);
+        assertTrue(late.prepareInPlace(views));
+        final Context context = late.context(mContext);
+        final Drawable shown = onMain(() -> iconOf(views).loadDrawable(context));
+        final AtomicInteger told = new AtomicInteger();
+        final Object ui = new Object();
+        late.whenFilled(ui, u -> told.incrementAndGet());
+        late.start();
+        // The turns are over before the hold is. Then the app's other work spends its quota, for longer than the hold.
+        SystemClock.sleep(9_000);
+        assertNull("made while the service was held down", onMain(() -> shown(shown)));
+        final long[] now = {0};
+        final ImageBudget spent = new ImageBudget(0, 0, 0, () -> now[0], null, null);
+        now[0] = 7_000;
+        NotificationImageGate.settle(mPackage, spent, false);
+        final int before = told.get();
+        final long left = until * 1000 - System.currentTimeMillis();
+        assertTrue("the hold ended before the checks", left > 0);
+        assertTrue("the quota is back before the service", NotificationImageGate.roundWaitMs(mPackage) > left + 5_000);
+
+        final Bitmap made = filledWithin(shown, HOLD_S * 1000 + LATER_ROUNDS_MS);
+        assertNotNull("the image an outage left out was never made", made);
+        assertEquals(violet, made.getPixel(4, 4));
+        assertEquals("a round with no time", before + 1, told.get());
+        Reference.reachabilityFence(ui);
+    }
+
     // The images of views nobody shows, left out for the service.
     private WeakReference<LateImages> closedSet() {
         final LateImages late = new LateImages(mContext, mPackage, mContext.getUserId(), mMain);
