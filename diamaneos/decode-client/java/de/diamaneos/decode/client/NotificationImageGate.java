@@ -35,6 +35,7 @@ import android.util.Log;
 import android.util.LruCache;
 import android.widget.RemoteViews;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -129,6 +130,8 @@ public final class NotificationImageGate {
     private int mPrewarmDrawables;
     private int mPrewarmLayouts;
     private final java.util.Set<String> mPeopleIconKeys = new java.util.HashSet<>();
+    // The URI and data images of the layouts made here, by stable key, weakly: whoever shows them holds them.
+    private final java.util.Map<String, WeakReference<Bitmap>> mLayoutMade = new java.util.HashMap<>();
 
     private NotificationImageGate(Context context, String ownerPackage, int userId, int iconPx, int pictureWidth,
             int pictureHeight, ImageBudget budget, boolean reserved, AppResourceImages previous) {
@@ -1171,7 +1174,10 @@ public final class NotificationImageGate {
         final String key = cacheKey != null ? VmIcons.stableKey(cacheKey)
                 : "icon:" + System.identityHashCode(icon);
         // An image already made is used on any thread and with no time left, counted against the layout's caps.
-        final Icon cached = VmIcons.cachedSafeIcon(icon, user, mOwner, mPictureWidth, mPictureHeight);
+        // So is the one another view of these layouts got: it is charged once, so it is there once.
+        final Icon before = cacheKey == null ? null : madeBefore(icon, key);
+        final Icon cached = before != null ? before
+                : VmIcons.cachedSafeIcon(icon, user, mOwner, mPictureWidth, mPictureHeight);
         if (cached != null) {
             final ImageBudget.Admission admission = mBudget.admit(key);
             if (admission == ImageBudget.Admission.REFUSED) {
@@ -1181,6 +1187,7 @@ public final class NotificationImageGate {
             if (admission == ImageBudget.Admission.NEW && !mBudget.charge(key, VmIcons.pixels(bitmap))) {
                 return null;
             }
+            mLayoutMade.put(key, new WeakReference<>(bitmap));
             return cached;
         }
         if (!decodes()) {
@@ -1212,7 +1219,18 @@ public final class NotificationImageGate {
             }
             mBudget.refund(boxPixels - pixels);
         }
+        if (safe != null) {
+            mLayoutMade.put(key, new WeakReference<>(safe.getBitmap()));
+        }
         return safe;
+    }
+
+    // The image made here for another view with the same URI or data, as an icon like icon, or null.
+    private Icon madeBefore(Icon icon, String key) {
+        final WeakReference<Bitmap> made = mLayoutMade.get(key);
+        final Bitmap bitmap = made == null ? null : made.get();
+        return bitmap == null ? null
+                : VmIcons.iconLike(icon, bitmap, icon.getType() == Icon.TYPE_URI_ADAPTIVE_BITMAP);
     }
 
     // An app resource icon of a layout: drawn from the app's resources behind the image gate (bitmap files in the

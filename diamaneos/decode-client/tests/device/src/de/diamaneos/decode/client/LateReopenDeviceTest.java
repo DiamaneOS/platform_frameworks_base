@@ -16,8 +16,10 @@
 
 package de.diamaneos.decode.client;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -58,7 +60,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The views of one autofill response, shown, closed and shown again ({@link LateImages}, {@link AutofillViews}): the
  * second show has the images at once, also after a garbage collection. They are kept no longer than the response, and
- * all together only up to a number of pixels. Needs the decode service.
+ * all together only up to a number of pixels. An image several views show is made and kept once. Needs the decode
+ * service.
  */
 @RunWith(AndroidJUnit4.class)
 public class LateReopenDeviceTest {
@@ -173,6 +176,50 @@ public class LateReopenDeviceTest {
     @Test
     public void fileInAnXmlDrawable_showsAgainAfterACollection() {
         reopenedAfterACollection(new RemoteViews(mPackage, R.layout.vm_test_layout), R.id.vm_src_bitmap_xml);
+    }
+
+    @Test
+    public void theSameImageInSeveralViews_isMadeOnce() {
+        VmIcons.trim();
+        final String name = "same" + mRun;
+        final RemoteViews first = uriViews(name, 64, 64);
+        final Icon uri = Icon.createWithContentUri("content://" + ProbeProvider.AUTHORITY + "/icon/" + name);
+        first.setImageViewIcon(R.id.vm_image_night, uri);
+        final RemoteViews second = new RemoteViews(mPackage, R.layout.vm_test_probe);
+        second.setImageViewIcon(R.id.vm_image, uri);
+        final byte[] png = ProbeProvider.ICONS.get(name);
+        final byte[] sameData = new byte[png.length + 1];
+        System.arraycopy(png, 0, sameData, 1, png.length);
+        final RemoteViews data = new RemoteViews(mPackage, R.layout.vm_test_probe);
+        data.setImageViewIcon(R.id.vm_image, Icon.createWithData(png, 0, png.length));
+        data.setImageViewIcon(R.id.vm_image_night, Icon.createWithData(sameData, 1, png.length));
+
+        final LateImages late = new LateImages(mContext, mPackage, mContext.getUserId(),
+                new Handler(Looper.getMainLooper()));
+        for (RemoteViews views : new RemoteViews[] {first, second, data}) {
+            assertTrue(late.prepareInPlace(views));
+        }
+        late.start();
+        final Context context = late.context(mContext);
+        final Bitmap made = show(first, context, R.id.vm_image, true);
+        assertNotNull("not shown", made);
+        assertSame("made again in the same layout", made, show(first, context, R.id.vm_image_night, true));
+        assertSame("made again in another layout", made, show(second, context, R.id.vm_image, true));
+        assertEquals("opened again", (Integer) 1, ProbeProvider.ICON_OPENS.get(name));
+        final Bitmap fromData = show(data, context, R.id.vm_image, true);
+        assertNotNull("data image not shown", fromData);
+        assertSame("the same data made again", fromData, show(data, context, R.id.vm_image_night, true));
+        Reference.reachabilityFence(late);
+    }
+
+    @Test
+    public void whatASetKeeps_countsEachBitmapOnce() {
+        // As the images from the VM are: an icon makes a copy of a bitmap that can still change.
+        final Bitmap small = VmIcons.immutable(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888));
+        final Bitmap large = VmIcons.immutable(Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888));
+        final Icon[] made = {Icon.createWithBitmap(small), Icon.createWithAdaptiveBitmap(small), null,
+                Icon.createWithBitmap(large), VmIcons.emptyIcon(), Icon.createWithBitmap(large)};
+        assertEquals(300, LateImages.keptPixels(made, null));
     }
 
     @Test

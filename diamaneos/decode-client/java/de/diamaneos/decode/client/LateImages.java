@@ -38,7 +38,10 @@ import android.widget.RemoteViews;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -461,12 +464,10 @@ public final class LateImages {
         final AppResourceImages files;
         final Icon[] made;
         final boolean keeps;
-        final long pixels;
         synchronized (mLock) {
             last = again == DONE || (again == NO_TURN && !mAsked && !VmDecode.isDown());
             mDone = last;
             files = mGate == null ? null : mGate.resourceImages();
-            pixels = mGate == null ? 0 : mGate.budget().pixels();
             made = mMade;
             keeps = last && !mEnded;
             for (WeakReference<Waiting> ref : mWaiting) {
@@ -498,7 +499,7 @@ public final class LateImages {
         if (keeps) {
             // A later show finds the files here. The URI and data images are in mMade.
             mShownGate.useRound(files);
-            for (LateImages old : sKept.keep(this, pixels)) {
+            for (LateImages old : sKept.keep(this, keptPixels(made, files))) {
                 old.letGo();
             }
             final boolean ended;
@@ -535,6 +536,24 @@ public final class LateImages {
         } else if (asked) {
             mShowing.postDelayed(mNextRound, NotificationImageGate.roundWaitMs(mOwner));
         }
+    }
+
+    /** The pixels a set with these images holds: each bitmap once, however many views show it. */
+    static long keptPixels(Icon[] made, AppResourceImages files) {
+        final Set<Bitmap> bitmaps = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Icon icon : made) {
+            if (isImage(icon)) {
+                bitmaps.add(icon.getBitmap());
+            }
+        }
+        if (files != null) {
+            files.addMade(bitmaps);
+        }
+        long pixels = 0;
+        for (Bitmap bitmap : bitmaps) {
+            pixels += VmIcons.pixels(bitmap);
+        }
+        return pixels;
     }
 
     // Past the pixels all sets may keep: the images are held by the views that show them only.

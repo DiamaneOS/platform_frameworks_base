@@ -314,6 +314,15 @@ public final class AppResourceImages implements ImageFileGate {
         }
     }
 
+    /** Adds the bitmaps of the files of the current round to {@code bitmaps}. */
+    void addMade(Set<Bitmap> bitmaps) {
+        synchronized (mLock) {
+            for (Made made : mRound.values()) {
+                bitmaps.add(made.bitmap);
+            }
+        }
+    }
+
     /** The drawable of a file made before, found by its cache key, or null. */
     static Drawable cachedDrawable(Resources res, String key) {
         final Made made = key == null ? null : cached(key);
