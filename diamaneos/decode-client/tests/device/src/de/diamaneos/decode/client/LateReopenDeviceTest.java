@@ -18,7 +18,6 @@ package de.diamaneos.decode.client;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -103,6 +102,11 @@ public class LateReopenDeviceTest {
         return new WeakReference<>(bitmap);
     }
 
+    // Whether views show the image at once. In a method of its own, so the caller's frame does not hold the bitmap.
+    private boolean showsAtOnce(RemoteViews views, Context context, int id) {
+        return show(views, context, id, false) != null;
+    }
+
     // Collections until ref is cleared, or 20 of them.
     private static boolean collected(WeakReference<?> ref) {
         for (int i = 0; i < 20 && ref.get() != null; i++) {
@@ -131,11 +135,11 @@ public class LateReopenDeviceTest {
         final Context context = late.context(mContext);
         final WeakReference<Bitmap> first = firstShow(views, context, id);
         collected(first);
-        assertNotNull("REOPENED EMPTY", show(views, context, id, false));
+        assertTrue("REOPENED EMPTY", showsAtOnce(views, context, id));
         // Without the set, nothing holds them: the check above did not pass for another reason.
         late.ended();
         assertTrue("kept by something else than the set", collected(first));
-        assertNull(show(views, context, id, false));
+        assertFalse("shown without the set", showsAtOnce(views, context, id));
     }
 
     private RemoteViews uriViews(String name, int width, int height) {
