@@ -285,6 +285,36 @@ public class AppCommunicationScopeTest {
     }
 
     @Test
+    public void serverIsInstalledFollowsTheUserAndSharedUid() {
+        final int uid0 = UserHandle.getUid(0, APP_B);
+        final int uid10 = UserHandle.getUid(10, APP_B);
+        PackageSetting ps = mockPackage("com.example.b", APP_B, false, 0, unrestricted());
+        PackageSetting sibling = mockPackage("com.example.b2", APP_B, false, 0, unrestricted());
+        SharedUserSetting sus = mock(SharedUserSetting.class);
+        doReturn(new ArraySet<>(Arrays.asList(ps, sibling))).when(sus).getPackageStates();
+        Computer snapshot = mock(Computer.class);
+
+        // No app has this UID any more
+        assertFalse(AppCommunicationScope.isInstalled(snapshot, uid0));
+
+        when(snapshot.getSettingBaseForUid(uid0)).thenReturn(ps);
+        assertFalse(AppCommunicationScope.isInstalled(snapshot, uid0));
+        when(ps.getUserStates().get(0).isInstalled()).thenReturn(true);
+        assertTrue(AppCommunicationScope.isInstalled(snapshot, uid0));
+
+        // Installed for user 0 only
+        PackageSetting psFor10 = mockPackage("com.example.b", APP_B, false, 10, unrestricted());
+        when(snapshot.getSettingBaseForUid(uid10)).thenReturn(psFor10);
+        assertFalse(AppCommunicationScope.isInstalled(snapshot, uid10));
+
+        // One app of a shared UID is enough
+        when(snapshot.getSettingBaseForUid(uid0)).thenReturn(sus);
+        assertTrue(AppCommunicationScope.isInstalled(snapshot, uid0));
+        when(ps.getUserStates().get(0).isInstalled()).thenReturn(false);
+        assertFalse(AppCommunicationScope.isInstalled(snapshot, uid0));
+    }
+
+    @Test
     public void serverMayFilterForStartSkipsCacheForComputerLockedAndMissingUser() {
         final int user0 = 0;
         final int user10 = 10;

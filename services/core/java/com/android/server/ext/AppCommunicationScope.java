@@ -199,6 +199,33 @@ public final class AppCommunicationScope {
     }
 
     /**
+     * Whether an app with this UID is installed for its user. If not, there is no scope to look
+     * up, and {@link #shouldFilterUids} says {@code false}. Core UIDs always count as installed.
+     */
+    public static boolean isInstalled(@Nullable PackageManagerInternal pmi, int uid) {
+        if (pmi == null || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
+            return true;
+        }
+        return isInstalled((Computer) pmi.snapshot(), uid);
+    }
+
+    static boolean isInstalled(Computer snapshot, int uid) {
+        final int userId = UserHandle.getUserId(uid);
+        final SettingBase setting = snapshot.getSettingBaseForUid(uid);
+        if (setting instanceof PackageStateInternal ps) {
+            return ps.getUserStateOrDefault(userId).isInstalled();
+        }
+        if (setting instanceof SharedUserSetting sus) {
+            for (PackageStateInternal ps : sus.getPackageStates()) {
+                if (ps.getUserStateOrDefault(userId).isInstalled()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns {@code true} if a start query by {@code filterCallingUid} in {@code userId}
      * could have had candidates removed by App Communication Scopes.
      *

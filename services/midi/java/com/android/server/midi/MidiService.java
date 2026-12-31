@@ -33,6 +33,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.Property;
+import android.content.pm.PackageManagerInternal;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
@@ -60,13 +61,16 @@ import android.os.UserManager;
 import android.util.EventLog;
 import android.util.Log;
 import android.util.Slog;
+import android.util.SparseBooleanArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.content.PackageMonitor;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.IndentingPrintWriter;
+import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.SystemService.TargetUser;
+import com.android.server.ext.AppCommunicationScope;
 
 import org.xmlpull.v1.XmlPullParser;
 
@@ -417,6 +421,11 @@ public class MidiService extends IMidiManager.Stub {
         private AtomicInteger mTotalInputBytes = new AtomicInteger();
         private AtomicInteger mTotalOutputBytes = new AtomicInteger();
 
+        // By app: whether App Communication Scopes hid this device when the app last asked or
+        // was about to hear of it.
+        @GuardedBy("mHiddenFromUid")
+        private final SparseBooleanArray mHiddenFromUid = new SparseBooleanArray();
+
         public Device(IMidiDeviceServer server, MidiDeviceInfo deviceInfo,
                 ServiceInfo serviceInfo, int uid, int userId) {
             mDeviceInfo = deviceInfo;
@@ -518,7 +527,25 @@ public class MidiService extends IMidiManager.Stub {
         }
 
         public boolean isUidAllowed(int uid) {
-            return (!mDeviceInfo.isPrivate() || mUid == uid);
+            return (!mDeviceInfo.isPrivate() || mUid == uid) && !isHiddenFrom(uid);
+        }
+
+        /** Whether App Communication Scopes keeps the app with this UID from the device's app. */
+        public boolean isHiddenFrom(int uid) {
+            final PackageManagerInternal pmi =
+                    LocalServices.getService(PackageManagerInternal.class);
+            final boolean hidden = AppCommunicationScope.shouldFilterUids(pmi, uid, mUid);
+            // Asked second: if the device's app is still installed now, the scope was there.
+            final boolean known = AppCommunicationScope.isInstalled(pmi, mUid);
+            synchronized (mHiddenFromUid) {
+                if (!known) {
+                    // The device outlives its app for a moment. The last answer counts, so that
+                    // only the apps that saw the device hear that it left.
+                    return mHiddenFromUid.get(uid, true);
+                }
+                mHiddenFromUid.put(uid, hidden);
+            }
+            return hidden;
         }
 
         public boolean isUserIdAllowed(int userId) {
@@ -1114,7 +1141,7 @@ public class MidiService extends IMidiManager.Stub {
         synchronized (mDevicesByInfo) {
             device = mDevicesByInfo.get(deviceInfo);
             Log.d(TAG, "  device:" + device);
-            if (device == null) {
+            if (device == null || device.isHiddenFrom(Binder.getCallingUid())) {
                 throw new IllegalArgumentException("device does not exist: " + deviceInfo);
             }
             if (!device.isUidAllowed(Binder.getCallingUid())) {
@@ -1266,10 +1293,10 @@ public class MidiService extends IMidiManager.Stub {
     @Override
     public MidiDeviceStatus getDeviceStatus(MidiDeviceInfo deviceInfo) {
         Device device = mDevicesByInfo.get(deviceInfo);
-        if (device == null) {
+        int uid = Binder.getCallingUid();
+        if (device == null || device.isHiddenFrom(uid)) {
             throw new IllegalArgumentException("no such device for " + deviceInfo);
         }
-        int uid = Binder.getCallingUid();
         if (device.isUidAllowed(uid)) {
             return device.getDeviceStatus();
         } else {
