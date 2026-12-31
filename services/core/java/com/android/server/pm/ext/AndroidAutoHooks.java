@@ -9,6 +9,7 @@ import android.ext.PackageId;
 import com.android.internal.pm.pkg.component.ParsedUsesPermissionImpl;
 import com.android.server.LocalServices;
 import com.android.server.pm.pkg.AndroidPackage;
+import com.android.server.pm.pkg.PackageState;
 
 import java.util.List;
 
@@ -59,8 +60,8 @@ public class AndroidAutoHooks extends GmsCompatPackageHooks {
     }
 
     @Override
-    public int overridePermissionState(String permission, int userId) {
-        int superRes = super.overridePermissionState(permission, userId);
+    public int overridePermissionState(String permission, PackageState packageState, int userId) {
+        int superRes = super.overridePermissionState(permission, packageState, userId);
         if (superRes != NO_PERMISSION_OVERRIDE) {
             return superRes;
         }
@@ -134,8 +135,7 @@ public class AndroidAutoHooks extends GmsCompatPackageHooks {
                 return NO_PERMISSION_OVERRIDE;
         }
 
-        GosPackageState gosPs = LocalServices.getService(PackageManagerInternal.class)
-                .getGosPackageState(PackageId.ANDROID_AUTO_NAME, userId);
+        GosPackageState gosPs = packageState.getUserStateOrDefault(userId).getGosPackageState();
 
         if (gosPs.hasPackageFlag(flag)) {
             return PERMISSION_OVERRIDE_GRANT;

@@ -1073,7 +1073,7 @@ class PermissionPolicy : Policy() {
                     installedPackageState,
                 )
 
-                val override = pkgHooks.overridePermissionState(permissionName, userId)
+                val override = pkgHooks.overridePermissionState(permissionName, packageState, userId)
                 var flags = -1
                 if (override == PackageHooks.PERMISSION_OVERRIDE_GRANT) {
                     flags = PermissionFlags.SYSTEM_FIXED or PermissionFlags.RUNTIME_GRANTED

@@ -3,9 +3,7 @@ package com.android.server.pm.ext;
 import android.Manifest;
 import android.app.compat.gms.GmsCorePackageFlag;
 import android.content.pm.GosPackageState;
-import android.content.pm.PackageManagerInternal;
 import android.content.pm.ServiceInfo;
-import android.ext.PackageId;
 import android.os.SystemProperties;
 import android.service.credentials.CredentialProviderService;
 
@@ -20,15 +18,15 @@ import com.android.internal.pm.pkg.component.ParsedService;
 import com.android.internal.pm.pkg.component.ParsedServiceImpl;
 import com.android.internal.pm.pkg.component.ParsedUsesPermissionImpl;
 import com.android.internal.pm.pkg.parsing.ParsingPackage;
-import com.android.server.LocalServices;
+import com.android.server.pm.pkg.PackageState;
 
 import java.util.List;
 
 class GmsCoreHooks extends GmsCompatPackageHooks {
 
     @Override
-    public int overridePermissionState(String permission, int userId) {
-        int superRes = super.overridePermissionState(permission, userId);
+    public int overridePermissionState(String permission, PackageState packageState, int userId) {
+        int superRes = super.overridePermissionState(permission, packageState, userId);
         if (superRes != NO_PERMISSION_OVERRIDE) {
             return superRes;
         }
@@ -51,8 +49,7 @@ class GmsCoreHooks extends GmsCompatPackageHooks {
                 return NO_PERMISSION_OVERRIDE;
         }
 
-        GosPackageState gosPs = LocalServices.getService(PackageManagerInternal.class)
-                .getGosPackageState(PackageId.GMS_CORE_NAME, userId);
+        GosPackageState gosPs = packageState.getUserStateOrDefault(userId).getGosPackageState();
         if (gosPs.hasPackageFlag(flag)) {
             return PERMISSION_OVERRIDE_GRANT;
         }

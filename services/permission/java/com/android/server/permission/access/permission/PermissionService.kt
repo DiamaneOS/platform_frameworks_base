@@ -982,7 +982,7 @@ class PermissionService(private val service: AccessCheckingService) :
             }
         } else {
             if (PackageExt.get(androidPackage).hooks().overridePermissionState(
-                    permissionName, userId) == PackageHooks.PERMISSION_OVERRIDE_GRANT) {
+                    permissionName, packageState, userId) == PackageHooks.PERMISSION_OVERRIDE_GRANT) {
                 throw IllegalArgumentException("$permissionName is granted by PackageHooks for $packageName")
             }
         }

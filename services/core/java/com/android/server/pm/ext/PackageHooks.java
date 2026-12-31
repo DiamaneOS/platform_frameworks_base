@@ -21,7 +21,12 @@ public class PackageHooks {
     public static final int PERMISSION_OVERRIDE_GRANT = PackageManager.PERMISSION_GRANTED;
     public static final int PERMISSION_OVERRIDE_REVOKE = PackageManager.PERMISSION_DENIED;
 
-    public int overridePermissionState(String permission, int userId) {
+    /**
+     * May be called with the lock of the permission service held. PackageManagerService takes its
+     * own lock before that one, so calling into it from here can deadlock. Read package state from
+     * {@code packageState} instead.
+     */
+    public int overridePermissionState(String permission, PackageState packageState, int userId) {
         return NO_PERMISSION_OVERRIDE;
     }
 

@@ -13,6 +13,7 @@ import com.android.internal.pm.pkg.parsing.PackageParsingHooks;
 import com.android.role.RoleManagerLocal;
 import com.android.server.LocalManagerRegistry;
 import com.android.server.pm.pkg.AndroidPackage;
+import com.android.server.pm.pkg.PackageState;
 import com.android.server.pm.pkg.PackageStateInternal;
 
 import java.util.Objects;
@@ -41,7 +42,7 @@ class PixelHealthHooks extends PackageHooks {
     }
 
     @Override
-    public int overridePermissionState(String permission, int userId) {
+    public int overridePermissionState(String permission, PackageState packageState, int userId) {
         if (PERMISSION_FAR_INFRARED_TEMPERATURE.equals(permission)) {
             // This permission is defined in the PixelDisplayService (com.android.pixeldisplayservice)
             // system package with protectionLevel "preinstalled|signature", i.e. it's granted

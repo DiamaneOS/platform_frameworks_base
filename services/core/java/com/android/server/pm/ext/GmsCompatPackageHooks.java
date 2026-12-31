@@ -5,6 +5,7 @@ import android.app.compat.gms.GmsCompat;
 import android.ext.PackageId;
 
 import com.android.internal.gmscompat.GmsCompatApp;
+import com.android.server.pm.pkg.PackageState;
 
 public class GmsCompatPackageHooks extends PackageHooks {
 
@@ -22,7 +23,7 @@ public class GmsCompatPackageHooks extends PackageHooks {
     }
 
     @Override
-    public int overridePermissionState(String permission, int userId) {
+    public int overridePermissionState(String permission, PackageState packageState, int userId) {
         if (permission.equals(GmsCompatApp.CLIENT_PERMISSION)) {
             return PERMISSION_OVERRIDE_GRANT;
         }
