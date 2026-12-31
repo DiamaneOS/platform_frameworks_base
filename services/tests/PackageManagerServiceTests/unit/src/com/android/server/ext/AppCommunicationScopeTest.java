@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -184,6 +185,7 @@ public class AppCommunicationScopeTest {
         when(ps.isSystem()).thenReturn(isSystem);
         when(ps.hasSharedUser()).thenReturn(false);
         doReturn(userStates).when(ps).getUserStates();
+        doCallRealMethod().when(ps).getUserStateOrDefault(anyInt());
         return ps;
     }
 
@@ -289,16 +291,8 @@ public class AppCommunicationScopeTest {
         final int uidA0 = UserHandle.getUid(user0, APP_A);
         final int uidA10 = UserHandle.getUid(user10, APP_A);
 
-        PackageSetting psLive = mock(PackageSetting.class);
-        PackageUserStateInternal usLive = mock(PackageUserStateInternal.class);
-        SparseArray<PackageUserStateInternal> liveUserStates = new SparseArray<>();
-        liveUserStates.put(user0, usLive);
-        when(psLive.getPackageName()).thenReturn("com.example.a");
-        when(psLive.getAppId()).thenReturn(APP_A);
-        when(psLive.isSystem()).thenReturn(false);
-        when(psLive.hasSharedUser()).thenReturn(false);
-        doReturn(liveUserStates).when(psLive).getUserStates();
-        when(usLive.getGosPackageState()).thenReturn(unrestricted());
+        PackageSetting psLive = mockPackage("com.example.a", APP_A, false, user0, unrestricted());
+        PackageUserStateInternal usLive = psLive.getUserStates().get(user0);
 
         ArrayMap<String, PackageStateInternal> liveStates = new ArrayMap<>();
         liveStates.put("com.example.a", psLive);
