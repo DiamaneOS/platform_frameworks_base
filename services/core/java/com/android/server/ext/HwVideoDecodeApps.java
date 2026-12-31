@@ -27,8 +27,8 @@ import com.android.server.pm.pkg.PackageUserStateInternal;
  * Hardware video decoding for selected apps. Turns the per-app switch
  * (AswUseHardwareVideoDecoding) into one system property per selected app UID,
  * {@code diamaneos.hw_video_decode.uid.<uid>} = "1". The device's codec service creates a hardware
- * decoder only for a binder caller whose property is "1", and mediaserver lists the hardware
- * decoders only for those callers.
+ * decoder for ordinary video only for a binder caller whose property is "1", and mediaserver lists
+ * those decoders only for these callers.
  *
  * <p>Only system_server may set these properties and apps cannot read them (device sepolicy). They
  * are not persistent: this class sets them at every boot, before apps start, and follows every
